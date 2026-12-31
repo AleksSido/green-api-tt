@@ -1,5 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import type { ThunkAction, UnknownAction } from '@reduxjs/toolkit'
+import { sessionReducer } from '@/features/connection/model/sessionSlice'
 import { createClientManager, type ApiDependencies } from '@/shared/api/clientManager'
 import { greenApi } from '@/shared/api/greenApi'
 
@@ -10,6 +11,7 @@ export function createAppStore(
 ) {
   return configureStore({
     reducer: {
+      session: sessionReducer,
       [greenApi.reducerPath]: greenApi.reducer,
     },
     middleware: (getDefaultMiddleware) =>

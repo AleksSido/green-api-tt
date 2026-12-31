@@ -1,17 +1,48 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Outlet, Route, Routes } from 'react-router'
+import { useAppSelector } from '@/app/store/hooks'
+import { selectIsConnected } from '@/features/connection/model/sessionSlice'
 import { ChatPage } from '@/pages/ChatPage/ChatPage'
 import { LoginPage } from '@/pages/LoginPage/LoginPage'
 
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/login" replace />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/chat" element={<ChatPage />}>
-        <Route index element={<h1>Выберите чат</h1>} />
-        <Route path=":chatId" element={<h1>Диалог</h1>} />
+      <Route path="/" element={<HomeRedirect />} />
+      <Route element={<GuestRoute />}>
+        <Route path="/login" element={<LoginPage />} />
       </Route>
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      <Route element={<ProtectedRoute />}>
+        <Route path="/chat" element={<ChatPage />}>
+          <Route index element={<h1>Выберите чат</h1>} />
+          <Route path=":chatId" element={<h1>Диалог</h1>} />
+        </Route>
+      </Route>
+      <Route path="*" element={<HomeRedirect />} />
     </Routes>
   )
+}
+
+function HomeRedirect() {
+  const isConnected = useAppSelector(selectIsConnected)
+  return <Navigate to={isConnected ? '/chat' : '/login'} replace />
+}
+
+function GuestRoute() {
+  const isConnected = useAppSelector(selectIsConnected)
+
+  if (isConnected) {
+    return <Navigate to="/chat" replace />
+  }
+
+  return <Outlet />
+}
+
+function ProtectedRoute() {
+  const isConnected = useAppSelector(selectIsConnected)
+
+  if (!isConnected) {
+    return <Navigate to="/login" replace />
+  }
+
+  return <Outlet />
 }
