@@ -1,0 +1,17 @@
+.page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  background-color: var(--color-chat-background);
+  color: var(--color-primary);
+  text-align: center;
+}
+
+.page h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 500;
+}

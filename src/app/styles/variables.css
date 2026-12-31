@@ -1,0 +1,16 @@
+:root {
+  --color-primary: #075985;
+  --color-header: #b6e3ed;
+  --color-chat-background: #bdc3c7;
+  --color-message-incoming-bg: rgb(127 140 255 / 40%);
+  --color-message-incoming-text: #00095d;
+  --color-message-outgoing-bg: rgb(165 105 189 / 30%);
+  --color-message-outgoing-text: #300043;
+  --color-message-separator: rgb(77 77 77 / 87%);
+  --color-surface: #fff;
+  --color-empty-chat: #f5f5f5;
+  --font-family: Roboto, Arial, Helvetica, sans-serif;
+  --header-height: 4rem;
+  --control-height: 3rem;
+  --avatar-size: 3rem;
+}
