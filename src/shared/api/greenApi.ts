@@ -1,6 +1,8 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react'
+import type { BaseQueryApi } from '@reduxjs/toolkit/query'
 import type { ClientManager } from './clientManager'
-import type { ApiError, InstanceStateResponse } from './types'
+import type { GreenApiClient } from './greenApiClient'
+import type { ApiError, CheckAccountResponse, InstanceStateResponse } from './types'
 
 export const greenApi = createApi({
   reducerPath: 'greenApi',
@@ -9,23 +11,39 @@ export const greenApi = createApi({
     getStateInstance: builder.query<InstanceStateResponse, void>({
       keepUnusedDataFor: 0,
       async queryFn(_queryArg, api) {
-        try {
-          const clientManager = readClientManager(api.extra)
-          const client = clientManager?.getClient() ?? null
-
-          if (!client) {
-            return { error: { kind: 'clientUnavailable' } }
-          }
-
-          const data = await client.getStateInstance(api.signal)
-          return { data }
-        } catch (error) {
-          return { error: sanitizeApiError(error, api.signal) }
-        }
+        return runClientQuery(api, (client) => client.getStateInstance(api.signal))
+      },
+    }),
+    checkAccount: builder.query<CheckAccountResponse, string>({
+      keepUnusedDataFor: 0,
+      async queryFn(phoneNumber, api) {
+        return runClientQuery(api, (client) => client.checkAccount(phoneNumber, api.signal))
       },
     }),
   }),
 })
+
+// Phase 5.2 will trigger lookup only from an explicit submit handler.
+export const { useLazyCheckAccountQuery } = greenApi
+
+async function runClientQuery<T>(
+  api: Pick<BaseQueryApi, 'extra' | 'signal'>,
+  execute: (client: GreenApiClient) => Promise<T>,
+): Promise<{ data: T } | { error: ApiError }> {
+  try {
+    const clientManager = readClientManager(api.extra)
+    const client = clientManager?.getClient() ?? null
+
+    if (!client) {
+      return { error: { kind: 'clientUnavailable' } }
+    }
+
+    const data = await execute(client)
+    return { data }
+  } catch (error) {
+    return { error: sanitizeApiError(error, api.signal) }
+  }
+}
 
 function readClientManager(extra: unknown): ClientManager | null {
   if (!isRecord(extra) || !isClientManager(extra.clientManager)) {

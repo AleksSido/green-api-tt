@@ -10,6 +10,9 @@ export type InstanceStateResponse = {
   stateInstance: InstanceState
 }
 
+export type CheckAccountResponse =
+  { exist: false } | { exist: true; chatId: string; username?: string }
+
 export type ApiError =
   | { kind: 'invalidInput' }
   | { kind: 'aborted' }
