@@ -31,3 +31,6 @@ dist-ssr
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Vercel
+.vercel/

@@ -1,4 +1,5 @@
-import { createAction, createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import { sessionReset } from '@/shared/session/sessionReset'
 import { mapConnectionErrorMessage, type ConnectionErrorCode } from './connectionError'
 
 export type SessionStatus = 'disconnected' | 'connecting' | 'connected'
@@ -19,8 +20,7 @@ const initialState: SessionState = {
   attemptId: null,
 }
 
-// Future chat state can listen for the same reset without importing disconnect internals.
-export const sessionReset = createAction('session/reset')
+export { sessionReset }
 
 const sessionSlice = createSlice({
   name: 'session',

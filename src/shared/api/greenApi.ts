@@ -23,7 +23,6 @@ export const greenApi = createApi({
   }),
 })
 
-// Phase 5.2 will trigger lookup only from an explicit submit handler.
 export const { useLazyCheckAccountQuery } = greenApi
 
 async function runClientQuery<T>(

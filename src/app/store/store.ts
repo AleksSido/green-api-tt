@@ -1,5 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit'
 import type { ThunkAction, UnknownAction } from '@reduxjs/toolkit'
+import { chatReducer } from '@/entities/chat/model/chatSlice'
 import { sessionReducer } from '@/features/connection/model/sessionSlice'
 import { createClientManager, type ApiDependencies } from '@/shared/api/clientManager'
 import { greenApi } from '@/shared/api/greenApi'
@@ -12,6 +13,7 @@ export function createAppStore(
   return configureStore({
     reducer: {
       session: sessionReducer,
+      chat: chatReducer,
       [greenApi.reducerPath]: greenApi.reducer,
     },
     middleware: (getDefaultMiddleware) =>

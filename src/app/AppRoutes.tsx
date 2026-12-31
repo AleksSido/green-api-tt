@@ -1,6 +1,8 @@
 import { Navigate, Outlet, Route, Routes } from 'react-router'
 import { useAppSelector } from '@/app/store/hooks'
 import { selectIsConnected } from '@/features/connection/model/sessionSlice'
+import { ChatConversation } from '@/pages/ChatPage/ChatConversation'
+import { ChatIndex } from '@/pages/ChatPage/ChatIndex'
 import { ChatPage } from '@/pages/ChatPage/ChatPage'
 import { LoginPage } from '@/pages/LoginPage/LoginPage'
 
@@ -13,8 +15,8 @@ export function AppRoutes() {
       </Route>
       <Route element={<ProtectedRoute />}>
         <Route path="/chat" element={<ChatPage />}>
-          <Route index element={<h1>Выберите чат</h1>} />
-          <Route path=":chatId" element={<h1>Диалог</h1>} />
+          <Route index element={<ChatIndex />} />
+          <Route path=":chatId" element={<ChatConversation />} />
         </Route>
       </Route>
       <Route path="*" element={<HomeRedirect />} />
