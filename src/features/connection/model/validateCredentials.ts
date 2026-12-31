@@ -1,7 +1,4 @@
-export type Credentials = {
-  idInstance: string
-  apiTokenInstance: string
-}
+import type { Credentials } from '@/shared/api/types'
 
 export type CredentialField = keyof Credentials
 

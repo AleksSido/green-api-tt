@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import type { Credentials } from '@/shared/api/types'
 import { Button } from '@/shared/ui/Button/Button'
 import { EyeIcon } from '@/shared/ui/icons/EyeIcon'
 import { EyeOffIcon } from '@/shared/ui/icons/EyeOffIcon'
@@ -9,7 +10,6 @@ import {
   validateCredentials,
   type CredentialErrors,
   type CredentialField,
-  type Credentials,
 } from '../model/validateCredentials'
 import styles from './CredentialsForm.module.css'
 
