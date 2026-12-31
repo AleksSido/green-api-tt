@@ -25,7 +25,7 @@ export type ChatMessage = {
 export type Conversation = {
   id: string
   chatId: string
-  phoneNumber: string
+  phoneNumber?: string
   username?: string
   messages: ChatMessage[]
   draft: string
@@ -38,6 +38,17 @@ export type ChatState = {
 export type NewConversationInput = {
   chatId: string
   phoneNumber: string
+  username?: string
+}
+
+export type IncomingTextInput = {
+  chatId: string
+  conversationId: string
+  messageId: string
+  providerMessageId: string
+  timestamp: number
+  text: string
+  phoneNumber?: string
   username?: string
 }
 

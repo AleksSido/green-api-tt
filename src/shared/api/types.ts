@@ -1,3 +1,5 @@
+import type { NormalizedNotification } from './notification'
+
 export type Credentials = {
   idInstance: string
   apiTokenInstance: string
@@ -20,6 +22,14 @@ export type SendMessageRequest = {
 
 export type SendMessageResponse = {
   idMessage: string
+}
+
+export type ReceiveNotificationResponse =
+  | { kind: 'idle' }
+  | { kind: 'notification'; receiptId: number; notification: NormalizedNotification }
+
+export type DeleteNotificationResponse = {
+  result: boolean
 }
 
 export type ApiError =

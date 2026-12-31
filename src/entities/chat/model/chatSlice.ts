@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ChatState,
   Conversation,
+  IncomingTextInput,
   NewConversationInput,
   OutgoingMessageError,
   OutgoingMessageStatus,
@@ -24,6 +25,7 @@ const chatSlice = createSlice({
         )
 
         if (existing) {
+          enrichConversationIdentity(existing, action.payload)
           return
         }
 
@@ -123,6 +125,48 @@ const chatSlice = createSlice({
 
       conversation.draft = ''
     },
+    incomingTextReceived(state, action: PayloadAction<IncomingTextInput>) {
+      const input = action.payload
+      let conversation = state.conversations.find((item) => item.chatId === input.chatId)
+
+      if (!conversation) {
+        conversation = {
+          id: input.conversationId,
+          chatId: input.chatId,
+          messages: [],
+          draft: '',
+        }
+
+        if (input.phoneNumber) {
+          conversation.phoneNumber = input.phoneNumber
+        }
+
+        if (input.username) {
+          conversation.username = input.username
+        }
+
+        state.conversations.push(conversation)
+      } else {
+        enrichConversationIdentity(conversation, input)
+      }
+
+      const alreadyStored = conversation.messages.some(
+        (message) =>
+          message.direction === 'incoming' && message.providerMessageId === input.providerMessageId,
+      )
+
+      if (alreadyStored) {
+        return
+      }
+
+      conversation.messages.push({
+        id: input.messageId,
+        providerMessageId: input.providerMessageId,
+        timestamp: input.timestamp,
+        direction: 'incoming',
+        text: input.text,
+      })
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(sessionReset, () => initialState)
@@ -131,6 +175,19 @@ const chatSlice = createSlice({
 
 function findConversation(state: ChatState, conversationId: string): Conversation | undefined {
   return state.conversations.find((conversation) => conversation.id === conversationId)
+}
+
+function enrichConversationIdentity(
+  conversation: Conversation,
+  input: { phoneNumber?: string; username?: string },
+) {
+  if (!conversation.phoneNumber && input.phoneNumber) {
+    conversation.phoneNumber = input.phoneNumber
+  }
+
+  if (!conversation.username && input.username) {
+    conversation.username = input.username
+  }
 }
 
 function findOutgoingMessage(
@@ -151,5 +208,6 @@ export const {
   outgoingMessageAccepted,
   outgoingMessageFailed,
   submittedDraftCleared,
+  incomingTextReceived,
 } = chatSlice.actions
 export const chatReducer = chatSlice.reducer

@@ -7,7 +7,15 @@ export function formatInternationalPhone(phoneNumber: string): string {
 }
 
 export function getConversationTitle(conversation: Conversation): string {
-  return conversation.username ?? formatInternationalPhone(conversation.phoneNumber)
+  if (conversation.username) {
+    return conversation.username
+  }
+
+  if (conversation.phoneNumber) {
+    return formatInternationalPhone(conversation.phoneNumber)
+  }
+
+  return 'Контакт'
 }
 
 export function getConversationAvatarLabel(conversation: Conversation): string {
@@ -22,7 +30,11 @@ export function getConversationAvatarLabel(conversation: Conversation): string {
     }
   }
 
-  return conversation.phoneNumber.slice(-2)
+  if (conversation.phoneNumber) {
+    return conversation.phoneNumber.slice(-2)
+  }
+
+  return 'К'
 }
 
 export function getConversationAvatarColor(conversationId: string): string {

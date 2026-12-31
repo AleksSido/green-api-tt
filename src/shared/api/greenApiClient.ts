@@ -3,22 +3,31 @@ import {
   isBlankMessage,
   MAX_MESSAGE_CHARACTERS,
 } from '@/shared/lib/messageText'
+import { normalizeIncomingNotification } from './notification'
 import type {
   ApiError,
   CheckAccountResponse,
   Credentials,
+  DeleteNotificationResponse,
   InstanceState,
   InstanceStateResponse,
+  ReceiveNotificationResponse,
   SendMessageRequest,
   SendMessageResponse,
 } from './types'
 
 const GREEN_API_ORIGIN = 'https://api.green-api.com'
+const RECEIVE_TIMEOUT_SECONDS = 20
 
 export type GreenApiClient = {
   getStateInstance: (signal?: AbortSignal) => Promise<InstanceStateResponse>
   checkAccount: (phoneNumber: string, signal?: AbortSignal) => Promise<CheckAccountResponse>
   sendMessage: (input: SendMessageRequest, signal?: AbortSignal) => Promise<SendMessageResponse>
+  receiveNotification: (signal?: AbortSignal) => Promise<ReceiveNotificationResponse>
+  deleteNotification: (
+    receiptId: number,
+    signal?: AbortSignal,
+  ) => Promise<DeleteNotificationResponse>
 }
 
 export function createGreenApiClient(credentials: Credentials): GreenApiClient {
@@ -34,6 +43,12 @@ export function createGreenApiClient(credentials: Credentials): GreenApiClient {
     },
     sendMessage(input: SendMessageRequest, signal?: AbortSignal) {
       return sendMessage(idInstance, apiTokenInstance, input, signal)
+    },
+    receiveNotification(signal?: AbortSignal) {
+      return receiveNotification(idInstance, apiTokenInstance, signal)
+    },
+    deleteNotification(receiptId: number, signal?: AbortSignal) {
+      return deleteNotification(idInstance, apiTokenInstance, receiptId, signal)
     },
   }
 }
@@ -99,6 +114,56 @@ async function sendMessage(
   return parseSendMessageResponse(payload)
 }
 
+async function receiveNotification(
+  idInstance: string,
+  apiTokenInstance: string,
+  signal?: AbortSignal,
+): Promise<ReceiveNotificationResponse> {
+  const rawBody = await requestText({
+    idInstance,
+    apiTokenInstance,
+    methodName: 'receiveNotification',
+    method: 'GET',
+    signal,
+    query: { receiveTimeout: String(RECEIVE_TIMEOUT_SECONDS) },
+    allowEmptyBody: true,
+  })
+
+  // Empty body and JSON null mean the long poll timed out with an empty queue.
+  if (rawBody.trim() === '') {
+    return { kind: 'idle' }
+  }
+
+  const payload = parseJsonPayload(rawBody)
+  if (payload === null) {
+    return { kind: 'idle' }
+  }
+
+  return parseReceiveNotificationResponse(payload)
+}
+
+async function deleteNotification(
+  idInstance: string,
+  apiTokenInstance: string,
+  receiptId: number,
+  signal?: AbortSignal,
+): Promise<DeleteNotificationResponse> {
+  if (!isSafeReceiptId(receiptId)) {
+    throw { kind: 'invalidInput' } satisfies ApiError
+  }
+
+  const payload = await requestJson({
+    idInstance,
+    apiTokenInstance,
+    methodName: 'deleteNotification',
+    method: 'DELETE',
+    signal,
+    pathSuffix: String(receiptId),
+  })
+
+  return parseDeleteNotificationResponse(payload)
+}
+
 type JsonRequest =
   | {
       idInstance: string
@@ -123,8 +188,30 @@ type JsonRequest =
       signal?: AbortSignal
       jsonBody: { chatId: string; message: string }
     }
+  | {
+      idInstance: string
+      apiTokenInstance: string
+      methodName: 'receiveNotification'
+      method: 'GET'
+      signal?: AbortSignal
+      query: { receiveTimeout: string }
+      allowEmptyBody: true
+    }
+  | {
+      idInstance: string
+      apiTokenInstance: string
+      methodName: 'deleteNotification'
+      method: 'DELETE'
+      signal?: AbortSignal
+      pathSuffix: string
+    }
 
 async function requestJson(request: JsonRequest): Promise<unknown> {
+  const rawBody = await requestText(request)
+  return parseJsonPayload(rawBody)
+}
+
+async function requestText(request: JsonRequest): Promise<string> {
   const { idInstance, apiTokenInstance, methodName, method, signal } = request
 
   if (!isValidInstanceId(idInstance) || !isValidApiToken(apiTokenInstance)) {
@@ -141,7 +228,15 @@ async function requestJson(request: JsonRequest): Promise<unknown> {
   }
 
   // GREEN-API keeps the waInstance prefix for Telegram as well as WhatsApp.
-  const url = `${GREEN_API_ORIGIN}/waInstance${idInstance}/${methodName}/${encodedToken}`
+  let url = `${GREEN_API_ORIGIN}/waInstance${idInstance}/${methodName}/${encodedToken}`
+
+  if (request.methodName === 'deleteNotification') {
+    url = `${url}/${request.pathSuffix}`
+  }
+
+  if (request.methodName === 'receiveNotification') {
+    url = `${url}?receiveTimeout=${request.query.receiveTimeout}`
+  }
 
   const init: RequestInit = {
     method,
@@ -151,7 +246,7 @@ async function requestJson(request: JsonRequest): Promise<unknown> {
     redirect: 'error',
   }
 
-  // GET must stay header-free. JSON Content-Type is only for POST methods.
+  // GET and DELETE must stay header-free. JSON Content-Type is only for POST methods.
   if (method === 'POST') {
     init.headers = { 'Content-Type': 'application/json' }
     init.body = JSON.stringify(request.jsonBody)
@@ -169,15 +264,11 @@ async function requestJson(request: JsonRequest): Promise<unknown> {
     throw { kind: 'http', status: response.status } satisfies ApiError
   }
 
-  let rawBody: string
-
   try {
-    rawBody = await response.text()
+    return await response.text()
   } catch (error) {
     throw toApiError(error, signal)
   }
-
-  return parseJsonPayload(rawBody)
 }
 
 function parseJsonPayload(rawBody: string): unknown {
@@ -234,6 +325,30 @@ function parseSendMessageResponse(payload: unknown): SendMessageResponse {
   }
 
   return { idMessage: payload.idMessage }
+}
+
+function parseReceiveNotificationResponse(payload: unknown): ReceiveNotificationResponse {
+  if (!isRecord(payload) || !isSafeReceiptId(payload.receiptId) || !('body' in payload)) {
+    throw { kind: 'invalidResponse' } satisfies ApiError
+  }
+
+  return {
+    kind: 'notification',
+    receiptId: payload.receiptId,
+    notification: normalizeIncomingNotification(payload.body),
+  }
+}
+
+function parseDeleteNotificationResponse(payload: unknown): DeleteNotificationResponse {
+  if (!isRecord(payload) || typeof payload.result !== 'boolean') {
+    throw { kind: 'invalidResponse' } satisfies ApiError
+  }
+
+  return { result: payload.result }
+}
+
+export function isSafeReceiptId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
 function isValidSendMessageInput(input: SendMessageRequest): boolean {

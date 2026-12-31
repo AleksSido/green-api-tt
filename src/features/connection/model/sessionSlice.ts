@@ -64,6 +64,10 @@ export function selectIsConnected(state: SessionRootState): boolean {
   return state.session.status === 'connected'
 }
 
+export function selectSessionAttemptId(state: SessionRootState): string | null {
+  return state.session.attemptId
+}
+
 export function selectIsConnecting(state: SessionRootState): boolean {
   return state.session.status === 'connecting'
 }

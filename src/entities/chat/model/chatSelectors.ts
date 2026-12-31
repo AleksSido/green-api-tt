@@ -34,11 +34,23 @@ export function selectConversationByPhoneNumber(
   return state.chat.conversations.find((conversation) => conversation.phoneNumber === phoneNumber)
 }
 
-export function selectConversationMessages(
+export const selectConversationMessages = createSelector(
+  [
+    (state: ChatRootState, conversationId: string | undefined) =>
+      selectConversationById(state, conversationId)?.messages,
+  ],
+  (messages): ChatMessage[] => sortMessagesChronologically(messages ?? []),
+)
+
+export function selectIncomingMessageByProviderId(
   state: ChatRootState,
-  conversationId: string | undefined,
-): ChatMessage[] {
-  return selectConversationById(state, conversationId)?.messages ?? []
+  chatId: string,
+  providerMessageId: string,
+): ChatMessage | undefined {
+  return selectConversationByChatId(state, chatId)?.messages.find(
+    (message) =>
+      message.direction === 'incoming' && message.providerMessageId === providerMessageId,
+  )
 }
 
 export function selectConversationDraft(
@@ -52,7 +64,7 @@ export function selectConversationHasPendingSend(
   state: ChatRootState,
   conversationId: string | undefined,
 ): boolean {
-  return selectConversationMessages(state, conversationId).some(
+  return (selectConversationById(state, conversationId)?.messages ?? []).some(
     (message) => message.direction === 'outgoing' && message.status === 'pending',
   )
 }
@@ -60,7 +72,7 @@ export function selectConversationHasPendingSend(
 export const selectConversationPreviewById = createSelector(
   [(state: ChatRootState, conversationId: string) => selectConversationById(state, conversationId)],
   (conversation): ConversationPreview | undefined => {
-    const lastMessage = conversation?.messages.at(-1)
+    const lastMessage = sortMessagesChronologically(conversation?.messages ?? []).at(-1)
     if (!lastMessage) {
       return undefined
     }
@@ -71,3 +83,7 @@ export const selectConversationPreviewById = createSelector(
     }
   },
 )
+
+function sortMessagesChronologically(messages: ChatMessage[]): ChatMessage[] {
+  return [...messages].sort((left, right) => left.timestamp - right.timestamp)
+}

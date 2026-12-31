@@ -1,7 +1,10 @@
 import { ChatContainer, MessageList } from '@chatscope/chat-ui-kit-react'
 import { Navigate, useParams } from 'react-router'
 import { useAppSelector } from '@/app/store/hooks'
-import { selectConversationById } from '@/entities/chat/model/chatSelectors'
+import {
+  selectConversationById,
+  selectConversationMessages,
+} from '@/entities/chat/model/chatSelectors'
 import { ConversationHeader } from '@/entities/chat/ui/ConversationHeader'
 import messageStyles from '@/entities/chat/ui/ConversationMessages.module.css'
 import { renderConversationMessages } from '@/entities/chat/ui/renderConversationMessages'
@@ -11,12 +14,13 @@ import styles from './ChatConversation.module.css'
 export function ChatConversation() {
   const { chatId } = useParams()
   const conversation = useAppSelector((state) => selectConversationById(state, chatId))
+  const messages = useAppSelector((state) => selectConversationMessages(state, chatId))
 
   if (!conversation) {
     return <Navigate to="/chat" replace />
   }
 
-  const hasMessages = conversation.messages.length > 0
+  const hasMessages = messages.length > 0
 
   return (
     <section className={styles.conversation} aria-label="Диалог">
@@ -31,7 +35,7 @@ export function ChatConversation() {
               autoScrollToBottomOnMount
               scrollBehavior="auto"
             >
-              {renderConversationMessages(conversation.messages)}
+              {renderConversationMessages(messages)}
             </MessageList>
           </ChatContainer>
         ) : (

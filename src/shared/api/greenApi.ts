@@ -5,7 +5,9 @@ import type { GreenApiClient } from './greenApiClient'
 import type {
   ApiError,
   CheckAccountResponse,
+  DeleteNotificationResponse,
   InstanceStateResponse,
+  ReceiveNotificationResponse,
   SendMessageRequest,
   SendMessageResponse,
 } from './types'
@@ -29,6 +31,16 @@ export const greenApi = createApi({
     sendMessage: builder.mutation<SendMessageResponse, SendMessageRequest>({
       async queryFn({ chatId, message }, api) {
         return runClientQuery(api, (client) => client.sendMessage({ chatId, message }, api.signal))
+      },
+    }),
+    receiveNotification: builder.mutation<ReceiveNotificationResponse, void>({
+      async queryFn(_arg, api) {
+        return runClientQuery(api, (client) => client.receiveNotification(api.signal))
+      },
+    }),
+    deleteNotification: builder.mutation<DeleteNotificationResponse, number>({
+      async queryFn(receiptId, api) {
+        return runClientQuery(api, (client) => client.deleteNotification(receiptId, api.signal))
       },
     }),
   }),
