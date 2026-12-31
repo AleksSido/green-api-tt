@@ -102,7 +102,7 @@ export function disconnect(): AppThunk {
   return (dispatch, _getState, extra) => {
     // Invalidate first so a late completion cannot publish success, errors or cleanup.
     dispatch(sessionReset())
-    abortRunningQueries(dispatch)
+    abortRunningRequests(dispatch)
     dispatch(greenApi.util.resetApiState())
     extra.clientManager.clear()
   }
@@ -139,11 +139,17 @@ function releaseCancelledAttempt(
   dispatch(sessionReset())
 }
 
-function abortRunningQueries(dispatch: AppDispatch) {
+function abortRunningRequests(dispatch: AppDispatch) {
   const runningQueries = dispatch(greenApi.util.getRunningQueriesThunk())
 
   for (const query of runningQueries) {
     query.abort()
+  }
+
+  const runningMutations = dispatch(greenApi.util.getRunningMutationsThunk())
+
+  for (const mutation of runningMutations) {
+    mutation.abort()
   }
 }
 

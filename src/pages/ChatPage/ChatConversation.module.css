@@ -7,7 +7,24 @@
   height: 100%;
 }
 
-.body {
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--color-chat-background);
+}
+
+.chatContainer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.empty {
   display: flex;
   flex: 1;
   align-items: center;
@@ -15,12 +32,80 @@
   min-height: 0;
   padding: 1.5rem;
   overflow: auto;
-  background-color: var(--color-chat-background);
 }
 
-.empty {
+.emptyText {
   margin: 0;
   color: var(--color-primary);
   font-size: 1rem;
   text-align: center;
+}
+
+.panel :global(.cs-chat-container) {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background-color: transparent;
+  color: inherit;
+}
+
+.panel :global(.cs-message-list) {
+  flex: 1;
+  min-height: 0;
+  background-color: transparent;
+}
+
+.panel :global(.cs-message-list__scroll-wrapper) {
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: pan-y;
+  background-color: transparent;
+}
+
+.panel :global(.cs-message-list__scroll-wrapper > .cs-message),
+.panel :global(.cs-message-list__scroll-wrapper > .cs-message-group) {
+  max-width: 75%;
+}
+
+.panel :global(.cs-message__content) {
+  font-family: var(--font-family);
+  font-size: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.panel :global(.cs-message--incoming .cs-message__content) {
+  background-color: var(--color-message-incoming-bg);
+  color: var(--color-message-incoming-text);
+}
+
+.panel :global(.cs-message--outgoing .cs-message__content) {
+  background-color: var(--color-message-outgoing-bg);
+  color: var(--color-message-outgoing-text);
+}
+
+.panel :global(.cs-message__footer),
+.panel :global(.cs-message__footer .cs-message__sent-time),
+.panel :global(.cs-message__footer .cs-message__sender-name) {
+  color: var(--color-message-separator);
+}
+
+.panel :global(.cs-message-separator) {
+  color: var(--color-message-separator);
+  background-color: transparent;
+  font-family: var(--font-family);
+}
+
+.panel :global(.cs-message-separator::before),
+.panel :global(.cs-message-separator::after) {
+  background-color: var(--color-message-separator);
+}
+
+@media (max-width: 768px) {
+  .panel :global(.cs-message-list__scroll-wrapper > .cs-message),
+  .panel :global(.cs-message-list__scroll-wrapper > .cs-message-group) {
+    max-width: 85%;
+  }
 }

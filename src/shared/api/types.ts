@@ -13,6 +13,15 @@ export type InstanceStateResponse = {
 export type CheckAccountResponse =
   { exist: false } | { exist: true; chatId: string; username?: string }
 
+export type SendMessageRequest = {
+  chatId: string
+  message: string
+}
+
+export type SendMessageResponse = {
+  idMessage: string
+}
+
 export type ApiError =
   | { kind: 'invalidInput' }
   | { kind: 'aborted' }

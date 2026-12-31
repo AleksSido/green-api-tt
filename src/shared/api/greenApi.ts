@@ -2,7 +2,13 @@ import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react'
 import type { BaseQueryApi } from '@reduxjs/toolkit/query'
 import type { ClientManager } from './clientManager'
 import type { GreenApiClient } from './greenApiClient'
-import type { ApiError, CheckAccountResponse, InstanceStateResponse } from './types'
+import type {
+  ApiError,
+  CheckAccountResponse,
+  InstanceStateResponse,
+  SendMessageRequest,
+  SendMessageResponse,
+} from './types'
 
 export const greenApi = createApi({
   reducerPath: 'greenApi',
@@ -18,6 +24,11 @@ export const greenApi = createApi({
       keepUnusedDataFor: 0,
       async queryFn(phoneNumber, api) {
         return runClientQuery(api, (client) => client.checkAccount(phoneNumber, api.signal))
+      },
+    }),
+    sendMessage: builder.mutation<SendMessageResponse, SendMessageRequest>({
+      async queryFn({ chatId, message }, api) {
+        return runClientQuery(api, (client) => client.sendMessage({ chatId, message }, api.signal))
       },
     }),
   }),

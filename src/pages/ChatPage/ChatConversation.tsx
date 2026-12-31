@@ -1,7 +1,11 @@
+import { ChatContainer, MessageList } from '@chatscope/chat-ui-kit-react'
 import { Navigate, useParams } from 'react-router'
 import { useAppSelector } from '@/app/store/hooks'
 import { selectConversationById } from '@/entities/chat/model/chatSelectors'
 import { ConversationHeader } from '@/entities/chat/ui/ConversationHeader'
+import messageStyles from '@/entities/chat/ui/ConversationMessages.module.css'
+import { renderConversationMessages } from '@/entities/chat/ui/renderConversationMessages'
+import { MessageComposer } from '@/features/send-message/ui/MessageComposer'
 import styles from './ChatConversation.module.css'
 
 export function ChatConversation() {
@@ -12,11 +16,30 @@ export function ChatConversation() {
     return <Navigate to="/chat" replace />
   }
 
+  const hasMessages = conversation.messages.length > 0
+
   return (
     <section className={styles.conversation} aria-label="Диалог">
       <ConversationHeader conversation={conversation} />
-      <div className={styles.body}>
-        <p className={styles.empty}>Сообщений пока нет</p>
+      <div className={styles.panel}>
+        {hasMessages ? (
+          <ChatContainer className={styles.chatContainer}>
+            <MessageList
+              key={conversation.id}
+              className={messageStyles.list}
+              autoScrollToBottom
+              autoScrollToBottomOnMount
+              scrollBehavior="auto"
+            >
+              {renderConversationMessages(conversation.messages)}
+            </MessageList>
+          </ChatContainer>
+        ) : (
+          <div className={styles.empty}>
+            <p className={styles.emptyText}>Сообщений пока нет</p>
+          </div>
+        )}
+        <MessageComposer key={conversation.id} conversationId={conversation.id} />
       </div>
     </section>
   )

@@ -1,0 +1,14 @@
+.list {
+  flex: 1;
+  min-height: 0;
+}
+
+.status {
+  color: var(--color-message-separator);
+  font-size: 0.75rem;
+}
+
+.time {
+  margin-left: auto;
+  padding-left: 0.8em;
+}

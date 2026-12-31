@@ -1,9 +1,16 @@
+import {
+  countMessageCharacters,
+  isBlankMessage,
+  MAX_MESSAGE_CHARACTERS,
+} from '@/shared/lib/messageText'
 import type {
   ApiError,
   CheckAccountResponse,
   Credentials,
   InstanceState,
   InstanceStateResponse,
+  SendMessageRequest,
+  SendMessageResponse,
 } from './types'
 
 const GREEN_API_ORIGIN = 'https://api.green-api.com'
@@ -11,6 +18,7 @@ const GREEN_API_ORIGIN = 'https://api.green-api.com'
 export type GreenApiClient = {
   getStateInstance: (signal?: AbortSignal) => Promise<InstanceStateResponse>
   checkAccount: (phoneNumber: string, signal?: AbortSignal) => Promise<CheckAccountResponse>
+  sendMessage: (input: SendMessageRequest, signal?: AbortSignal) => Promise<SendMessageResponse>
 }
 
 export function createGreenApiClient(credentials: Credentials): GreenApiClient {
@@ -23,6 +31,9 @@ export function createGreenApiClient(credentials: Credentials): GreenApiClient {
     },
     checkAccount(phoneNumber: string, signal?: AbortSignal) {
       return checkAccount(idInstance, apiTokenInstance, phoneNumber, signal)
+    },
+    sendMessage(input: SendMessageRequest, signal?: AbortSignal) {
+      return sendMessage(idInstance, apiTokenInstance, input, signal)
     },
   }
 }
@@ -66,17 +77,55 @@ async function checkAccount(
   return parseCheckAccountResponse(payload)
 }
 
-type JsonRequest = {
-  idInstance: string
-  apiTokenInstance: string
-  methodName: 'getStateInstance' | 'checkAccount'
-  method: 'GET' | 'POST'
-  signal?: AbortSignal
-  jsonBody?: { phoneNumber: number }
+async function sendMessage(
+  idInstance: string,
+  apiTokenInstance: string,
+  input: SendMessageRequest,
+  signal?: AbortSignal,
+): Promise<SendMessageResponse> {
+  if (!isValidSendMessageInput(input)) {
+    throw { kind: 'invalidInput' } satisfies ApiError
+  }
+
+  const payload = await requestJson({
+    idInstance,
+    apiTokenInstance,
+    methodName: 'sendMessage',
+    method: 'POST',
+    signal,
+    jsonBody: { chatId: input.chatId, message: input.message },
+  })
+
+  return parseSendMessageResponse(payload)
 }
 
+type JsonRequest =
+  | {
+      idInstance: string
+      apiTokenInstance: string
+      methodName: 'getStateInstance'
+      method: 'GET'
+      signal?: AbortSignal
+    }
+  | {
+      idInstance: string
+      apiTokenInstance: string
+      methodName: 'checkAccount'
+      method: 'POST'
+      signal?: AbortSignal
+      jsonBody: { phoneNumber: number }
+    }
+  | {
+      idInstance: string
+      apiTokenInstance: string
+      methodName: 'sendMessage'
+      method: 'POST'
+      signal?: AbortSignal
+      jsonBody: { chatId: string; message: string }
+    }
+
 async function requestJson(request: JsonRequest): Promise<unknown> {
-  const { idInstance, apiTokenInstance, methodName, method, signal, jsonBody } = request
+  const { idInstance, apiTokenInstance, methodName, method, signal } = request
 
   if (!isValidInstanceId(idInstance) || !isValidApiToken(apiTokenInstance)) {
     throw { kind: 'invalidInput' } satisfies ApiError
@@ -102,10 +151,10 @@ async function requestJson(request: JsonRequest): Promise<unknown> {
     redirect: 'error',
   }
 
-  // GET must stay header-free. JSON Content-Type is only for the lookup POST.
+  // GET must stay header-free. JSON Content-Type is only for POST methods.
   if (method === 'POST') {
     init.headers = { 'Content-Type': 'application/json' }
-    init.body = JSON.stringify(jsonBody)
+    init.body = JSON.stringify(request.jsonBody)
   }
 
   let response: Response
@@ -172,6 +221,28 @@ function parseCheckAccountResponse(payload: unknown): CheckAccountResponse {
   }
 
   return { exist: true, chatId: payload.chatId }
+}
+
+function parseSendMessageResponse(payload: unknown): SendMessageResponse {
+  if (!isRecord(payload) || typeof payload.idMessage !== 'string') {
+    throw { kind: 'invalidResponse' } satisfies ApiError
+  }
+
+  // Keep the provider identifier as a non-blank string. Do not coerce numbers.
+  if (payload.idMessage === '' || payload.idMessage !== payload.idMessage.trim()) {
+    throw { kind: 'invalidResponse' } satisfies ApiError
+  }
+
+  return { idMessage: payload.idMessage }
+}
+
+function isValidSendMessageInput(input: SendMessageRequest): boolean {
+  return (
+    isValidChatId(input.chatId) &&
+    typeof input.message === 'string' &&
+    !isBlankMessage(input.message) &&
+    countMessageCharacters(input.message) <= MAX_MESSAGE_CHARACTERS
+  )
 }
 
 function isValidChatId(value: unknown): value is string {
