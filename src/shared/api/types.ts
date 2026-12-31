@@ -16,4 +16,5 @@ export type ApiError =
   | { kind: 'network' }
   | { kind: 'http'; status: number }
   | { kind: 'invalidResponse' }
+  | { kind: 'clientUnavailable' }
   | { kind: 'unknown' }
