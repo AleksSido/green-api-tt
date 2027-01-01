@@ -32,13 +32,13 @@ export type NotificationClassifyContext = {
   isKnownChatId: (chatId: string) => boolean
 }
 
-const IGNORED_WEBHOOK_REASONS: Record<string, IgnoredNotificationReason> = {
-  outgoingMessageReceived: 'outgoingEcho',
-  outgoingAPIMessageReceived: 'outgoingEcho',
-  outgoingMessageStatus: 'status',
-  stateInstanceChanged: 'instanceEvent',
-  quotaExceeded: 'instanceEvent',
-}
+const IGNORED_WEBHOOK_REASONS = new Map<string, IgnoredNotificationReason>([
+  ['outgoingMessageReceived', 'outgoingEcho'],
+  ['outgoingAPIMessageReceived', 'outgoingEcho'],
+  ['outgoingMessageStatus', 'status'],
+  ['stateInstanceChanged', 'instanceEvent'],
+  ['quotaExceeded', 'instanceEvent'],
+])
 
 const DOCUMENTED_NON_TEXT_TYPES = new Set([
   'imageMessage',
@@ -64,7 +64,7 @@ export function normalizeIncomingNotification(body: unknown): NormalizedNotifica
     return { kind: 'malformed' }
   }
 
-  const ignoredReason = IGNORED_WEBHOOK_REASONS[body.typeWebhook]
+  const ignoredReason = IGNORED_WEBHOOK_REASONS.get(body.typeWebhook)
   if (ignoredReason) {
     return { kind: 'ignored', reason: ignoredReason }
   }
@@ -106,7 +106,12 @@ export function normalizeIncomingNotification(body: unknown): NormalizedNotifica
     return { kind: 'malformed' }
   }
 
-  if (chatTypeKind === 'outOfScope' || chatId.startsWith('-')) {
+  const chatScope = classifyChatScope(chatTypeKind, chatId)
+  if (chatScope === 'malformed') {
+    return { kind: 'malformed' }
+  }
+
+  if (chatScope === 'outOfScope') {
     return { kind: 'ignored', reason: 'outOfScopeChat' }
   }
 
@@ -180,6 +185,28 @@ export function isNormalizedNotification(value: unknown): value is NormalizedNot
   )
 }
 
+function classifyChatScope(
+  chatTypeKind: ChatTypeKind,
+  chatId: string,
+): 'direct' | 'outOfScope' | 'malformed' {
+  // Explicit group, supergroup, channel and bot types stay out of scope.
+  if (chatTypeKind === 'outOfScope') {
+    return 'outOfScope'
+  }
+
+  if (isRecognizedNegativeNumericChatId(chatId)) {
+    // A negative Telegram id is group evidence unless the payload also claims a direct chat.
+    return chatTypeKind === 'user' ? 'malformed' : 'outOfScope'
+  }
+
+  // A lone hyphen or other malformed negative id must not authorize deletion.
+  if (chatId.startsWith('-')) {
+    return 'malformed'
+  }
+
+  return 'direct'
+}
+
 function readDirectChatIdentification(
   chatTypeKind: ChatTypeKind,
   chatId: string,
@@ -242,6 +269,10 @@ function readIncomingText(
 
 function isPositiveNumericChatId(chatId: string): boolean {
   return /^[1-9]\d*$/.test(chatId)
+}
+
+function isRecognizedNegativeNumericChatId(chatId: string): boolean {
+  return /^-[1-9]\d*$/.test(chatId)
 }
 
 function readSenderName(senderData: Record<string, unknown>): string | undefined {

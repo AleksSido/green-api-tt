@@ -97,4 +97,82 @@ describe('incoming notification mapping', () => {
       }),
     ).toEqual({ kind: 'malformed' })
   })
+
+  it.each(['constructor', 'toString', '__proto__'])(
+    'does not treat inherited webhook key %s as an ignored type',
+    (typeWebhook) => {
+      const classified = normalizeIncomingNotification({ typeWebhook })
+      expect(classified).toEqual({ kind: 'malformed' })
+      expect(classified).not.toHaveProperty('reason')
+    },
+  )
+
+  it.each([
+    ['-', undefined],
+    ['-abc', undefined],
+    ['-01', undefined],
+    ['-0', 'user'],
+    ['-10000000', 'user'],
+  ])('keeps malformed or conflicting chat id %s from authorizing deletion', (chatId, chatType) => {
+    expect(
+      classifyIncomingNotification(
+        incomingTextBody({ chatId, idMessage: 'neg-1', text: 'группа?', chatType }),
+        { isKnownChatId: () => true },
+      ),
+    ).toEqual({ kind: 'malformed' })
+  })
+
+  it.each([
+    [{ chatId: '10000000', chatType: 'user' }, 'incomingText'],
+    [{ chatId: '10000000' }, 'incomingText'],
+    [{ chatId: '-10000000000000', chatType: 'supergroup' }, 'ignored'],
+    [{ chatId: '-10000000', chatType: 'group' }, 'ignored'],
+    [{ chatId: '-10000000000000' }, 'ignored'],
+    [{ chatId: '10000000', chatType: 'bot' }, 'ignored'],
+    [{ chatId: '-10000000000000', chatType: 'channel' }, 'ignored'],
+  ] as const)('classifies legitimate chat %# as $expectedKind', (fields, expectedKind) => {
+    const classified = classifyIncomingNotification(
+      incomingTextBody({
+        chatId: fields.chatId,
+        idMessage: 'scope-1',
+        text: 'проверка',
+        chatType: 'chatType' in fields ? fields.chatType : undefined,
+      }),
+      unknownChat,
+    )
+
+    expect(classified.kind).toBe(expectedKind)
+    if (classified.kind === 'ignored') {
+      expect(classified.reason).toBe('outOfScopeChat')
+    }
+  })
+
+  it('does not let an unknown explicit chat type use the known-chat fallback', () => {
+    expect(
+      classifyIncomingNotification(
+        incomingTextBody({
+          chatId: 'user@legacy',
+          idMessage: 'm8',
+          text: 'unknown type',
+          chatType: 'newsletter',
+        }),
+        { isKnownChatId: () => true },
+      ),
+    ).toEqual({ kind: 'malformed' })
+  })
+
+  it('keeps raw payload fields out of normalized results', () => {
+    const classified = normalizeIncomingNotification({
+      typeWebhook: 'incomingMessageReceived',
+      timestamp: 1763115112,
+      idMessage: 'm9',
+      senderData: { chatId: '10000000', chatType: 'user', senderPhoneNumber: 79990001122 },
+      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'ok' } },
+      instanceData: { marker: 'RAW_NOTIFICATION_BODY_MARKER' },
+    })
+
+    expect(JSON.stringify(classified)).not.toContain('RAW_NOTIFICATION_BODY_MARKER')
+    expect(classified).not.toHaveProperty('instanceData')
+    expect(classified).not.toHaveProperty('senderData')
+  })
 })

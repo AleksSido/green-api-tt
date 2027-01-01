@@ -118,6 +118,35 @@ describe('greenApiClient', () => {
     expect(JSON.parse(calls[2]?.body ?? '{}')).toEqual({ chatId: '10000000', message: 'Привет' })
   })
 
+  it('normalizes a valid receipt with a missing or null body as malformed', async () => {
+    const api = client()
+
+    installMockFetch(() => jsonResponse({ receiptId: 17 }))
+    await expect(api.receiveNotification()).resolves.toEqual({
+      kind: 'notification',
+      receiptId: 17,
+      notification: { kind: 'malformed' },
+    })
+
+    installMockFetch(() => jsonResponse({ receiptId: 18, body: null }))
+    await expect(api.receiveNotification()).resolves.toEqual({
+      kind: 'notification',
+      receiptId: 18,
+      notification: { kind: 'malformed' },
+    })
+  })
+
+  it.each([
+    { receiptId: '17', body: { typeWebhook: 'outgoingMessageStatus' } },
+    { receiptId: -1, body: { typeWebhook: 'outgoingMessageStatus' } },
+    { body: { typeWebhook: 'outgoingMessageStatus' } },
+    { receiptId: 17.5, body: { typeWebhook: 'outgoingMessageStatus' } },
+  ])('rejects an unsafe or missing receipt %#', async (payload) => {
+    const api = client()
+    installMockFetch(() => jsonResponse(payload))
+    await expect(api.receiveNotification()).rejects.toEqual({ kind: 'invalidResponse' })
+  })
+
   it('treats empty and JSON null receive bodies as idle', async () => {
     const api = client()
 

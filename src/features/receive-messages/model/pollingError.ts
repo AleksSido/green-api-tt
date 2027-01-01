@@ -6,11 +6,17 @@ export type PollingUiStatus =
   | { kind: 'ok' }
   | { kind: 'retrying'; message: string }
   | { kind: 'paused'; message: string; canRetry: boolean }
+  | { kind: 'recoverable'; message: string; canSkip: boolean }
+  | { kind: 'recovering'; message: string }
 
 export const POLLING_RETRYING_MESSAGE =
   'Не удалось получить входящие сообщения. Повторная попытка...'
-export const POLLING_PAUSED_MESSAGE =
-  'Не удалось обработать входящее уведомление. Получение сообщений приостановлено.'
+export const POLLING_PAUSED_MESSAGE = 'Получение сообщений приостановлено.'
+export const POLLING_MALFORMED_MESSAGE =
+  'Не удалось обработать уведомление. Получение сообщений приостановлено.'
+export const POLLING_MALFORMED_REPEATED_MESSAGE =
+  'Это уведомление снова не удалось обработать. Оно блокирует получение следующих сообщений.'
+export const POLLING_RECOVERING_MESSAGE = 'Удаление уведомления...'
 export const POLLING_AUTH_MESSAGE = 'Доступ к API отклонён. Подключитесь снова.'
 export const POLLING_CONFIGURATION_MESSAGE =
   'Не удалось получать уведомления. Проверьте настройки инстанса GREEN-API.'
@@ -64,6 +70,14 @@ export function mapPollingFailureMessage(kind: PollingFailureKind): string {
     default:
       return POLLING_RETRYING_MESSAGE
   }
+}
+
+export function mapPausedFailureMessage(kind: PollingFailureKind): string {
+  if (kind === 'auth' || kind === 'configuration' || kind === 'unavailable') {
+    return mapPollingFailureMessage(kind)
+  }
+
+  return POLLING_PAUSED_MESSAGE
 }
 
 function classifyHttpFailure(status: number): PollingFailureKind {

@@ -5,16 +5,23 @@ import {
   selectIncomingMessageByProviderId,
 } from '@/entities/chat/model/chatSelectors'
 import { incomingTextReceived } from '@/entities/chat/model/chatSlice'
-import { greenApi } from '@/shared/api/greenApi'
-import { isNormalizedNotification, resolveNormalizedNotification } from '@/shared/api/notification'
-import type { ReceiveNotificationResponse } from '@/shared/api/types'
+import { isSafeReceiptId } from '@/shared/api/greenApiClient'
+import { resolveNormalizedNotification } from '@/shared/api/notification'
 import {
-  classifyPollingFailure,
+  mapPausedFailureMessage,
   mapPollingFailureMessage,
+  POLLING_MALFORMED_MESSAGE,
   POLLING_PAUSED_MESSAGE,
+  POLLING_RECOVERING_MESSAGE,
   POLLING_RETRYING_MESSAGE,
   type PollingUiStatus,
 } from './pollingError'
+import {
+  deleteNotificationOnce,
+  receiveNotificationOnce,
+  releaseRequestHolder,
+  type RequestHolder,
+} from './pollingRequests'
 
 export type PollingTimings = {
   minIdleGapMs: number
@@ -32,28 +39,28 @@ export const DEFAULT_POLLING_TIMINGS: PollingTimings = {
   maxConsecutiveFailures: 5,
 }
 
+export type PollingObservation =
+  { kind: 'progress' } | { kind: 'malformed'; receiptId: number } | { kind: 'invalidate' }
+
 type PollingLoopOptions = {
   dispatch: AppDispatch
   getState: () => RootState
   attemptId: string
   signal: AbortSignal
   timings?: Partial<PollingTimings>
+  confirmedSkipReceiptId?: number
   onStatus?: (status: PollingUiStatus) => void
-}
-
-type MutationHandle = {
-  abort: () => void
-  reset: () => void
-}
-
-type RequestHolder = {
-  current: MutationHandle | null
+  onObservation?: (observation: PollingObservation) => void
 }
 
 export async function runNotificationPollingLoop(options: PollingLoopOptions): Promise<void> {
   const timings = { ...DEFAULT_POLLING_TIMINGS, ...options.timings }
-  let pendingReceiptId: number | null = null
+  const confirmedSkipReceiptId = isSafeReceiptId(options.confirmedSkipReceiptId)
+    ? options.confirmedSkipReceiptId
+    : null
+  let pendingReceiptId: number | null = confirmedSkipReceiptId
   let unresolvedAckReceiptId: number | null = null
+  let skipRecoveryReceiptId: number | null = confirmedSkipReceiptId
   let ackReconcileFailures = 0
   let consecutiveFailures = 0
   const requestHolder: RequestHolder = { current: null }
@@ -66,10 +73,24 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
     }
   }
 
+  const observe = (observation: PollingObservation) => {
+    if (isCurrentRun()) {
+      options.onObservation?.(observation)
+    }
+  }
+
+  const clearSkipRecovery = () => {
+    skipRecoveryReceiptId = null
+  }
+
   try {
+    if (skipRecoveryReceiptId !== null) {
+      setStatus({ kind: 'recovering', message: POLLING_RECOVERING_MESSAGE })
+    }
+
     while (isCurrentRun()) {
       if (pendingReceiptId !== null) {
-        const deleteOutcome = await acknowledgeReceipt({
+        const deleteOutcome = await deleteNotificationOnce({
           dispatch: options.dispatch,
           receiptId: pendingReceiptId,
           signal: options.signal,
@@ -86,6 +107,8 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
           unresolvedAckReceiptId = null
           ackReconcileFailures = 0
           consecutiveFailures = 0
+          clearSkipRecovery()
+          observe({ kind: 'progress' })
           setStatus({ kind: 'ok' })
           continue
         }
@@ -98,9 +121,11 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
         }
 
         if (deleteOutcome.kind !== 'transient') {
+          observe({ kind: 'invalidate' })
+          clearSkipRecovery()
           setStatus({
             kind: 'paused',
-            message: mapPollingFailureMessage(deleteOutcome.kind),
+            message: mapPausedFailureMessage(deleteOutcome.kind),
             canRetry: false,
           })
           return
@@ -108,9 +133,11 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
 
         consecutiveFailures += 1
         if (consecutiveFailures >= timings.maxConsecutiveFailures) {
+          observe({ kind: 'invalidate' })
+          clearSkipRecovery()
           setStatus({
             kind: 'paused',
-            message: mapPollingFailureMessage(deleteOutcome.kind),
+            message: mapPausedFailureMessage(deleteOutcome.kind),
             canRetry: true,
           })
           return
@@ -125,8 +152,9 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
       }
 
       const receiveStartedAt = Date.now()
-      const receiveResult = await receiveOnce({
-        ...options,
+      const receiveResult = await receiveNotificationOnce({
+        dispatch: options.dispatch,
+        signal: options.signal,
         requestHolder,
       })
 
@@ -136,6 +164,8 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
 
       if (receiveResult.kind === 'failed') {
         const failureKind = receiveResult.failureKind
+        observe({ kind: 'invalidate' })
+        clearSkipRecovery()
         if (
           failureKind === 'auth' ||
           failureKind === 'configuration' ||
@@ -143,7 +173,7 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
         ) {
           setStatus({
             kind: 'paused',
-            message: mapPollingFailureMessage(failureKind),
+            message: mapPausedFailureMessage(failureKind),
             canRetry: false,
           })
           return
@@ -153,7 +183,7 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
         if (consecutiveFailures >= timings.maxConsecutiveFailures) {
           setStatus({
             kind: 'paused',
-            message: mapPollingFailureMessage(failureKind),
+            message: mapPausedFailureMessage(failureKind),
             canRetry: true,
           })
           return
@@ -175,6 +205,8 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
       if (repeatingUnresolvedAck) {
         ackReconcileFailures += 1
         if (ackReconcileFailures >= timings.maxConsecutiveFailures) {
+          observe({ kind: 'invalidate' })
+          clearSkipRecovery()
           setStatus({
             kind: 'paused',
             message: POLLING_PAUSED_MESSAGE,
@@ -194,14 +226,19 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
       } else if (unresolvedAckReceiptId !== null) {
         unresolvedAckReceiptId = null
         ackReconcileFailures = 0
+        if (skipRecoveryReceiptId !== null && receivedReceiptId !== skipRecoveryReceiptId) {
+          clearSkipRecovery()
+        }
       }
 
       consecutiveFailures = 0
-      if (!repeatingUnresolvedAck) {
+      if (!repeatingUnresolvedAck && skipRecoveryReceiptId === null) {
         setStatus({ kind: 'ok' })
       }
 
       if (receiveResult.data.kind === 'idle') {
+        observe({ kind: 'progress' })
+        clearSkipRecovery()
         const elapsed = Date.now() - receiveStartedAt
         if (elapsed < timings.minIdleGapMs) {
           await wait(timings.minIdleGapMs - elapsed, options.signal)
@@ -217,18 +254,38 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
         return
       }
 
+      const receiptId = receiveResult.data.receiptId
+      const recoveringSameMalformedReceipt =
+        skipRecoveryReceiptId !== null &&
+        receiptId === skipRecoveryReceiptId &&
+        classified.kind === 'malformed'
+
+      if (recoveringSameMalformedReceipt) {
+        unresolvedAckReceiptId = receiptId
+        pendingReceiptId = receiptId
+        continue
+      }
+
       if (classified.kind === 'malformed') {
+        observe({ kind: 'malformed', receiptId })
+        clearSkipRecovery()
         setStatus({
-          kind: 'paused',
-          message: POLLING_PAUSED_MESSAGE,
-          canRetry: true,
+          kind: 'recoverable',
+          message: POLLING_MALFORMED_MESSAGE,
+          canSkip: false,
         })
         return
+      }
+
+      if (skipRecoveryReceiptId !== null && receiptId !== skipRecoveryReceiptId) {
+        clearSkipRecovery()
       }
 
       if (classified.kind === 'incomingText') {
         const stored = storeIncomingText(options.dispatch, options.getState, classified.message)
         if (!stored) {
+          observe({ kind: 'invalidate' })
+          clearSkipRecovery()
           setStatus({
             kind: 'paused',
             message: POLLING_PAUSED_MESSAGE,
@@ -238,155 +295,22 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
         }
       }
 
-      pendingReceiptId = receiveResult.data.receiptId
+      observe({ kind: 'progress' })
+      pendingReceiptId = receiptId
     }
   } catch (error) {
-    if (!isCurrentRun() || classifyPollingFailure(error) === 'aborted') {
+    if (!isCurrentRun() || classifyLoopAbort(error)) {
       return
     }
 
+    observe({ kind: 'invalidate' })
     setStatus({
       kind: 'paused',
       message: POLLING_PAUSED_MESSAGE,
       canRetry: true,
     })
   } finally {
-    requestHolder.current?.abort()
-    requestHolder.current?.reset()
-    requestHolder.current = null
-  }
-}
-
-async function receiveOnce(options: {
-  dispatch: AppDispatch
-  signal: AbortSignal
-  requestHolder: RequestHolder
-}): Promise<
-  | { kind: 'ok'; data: ReceiveNotificationResponse }
-  | { kind: 'failed'; failureKind: ReturnType<typeof classifyPollingFailure> }
-  | { kind: 'aborted' }
-> {
-  if (options.signal.aborted) {
-    return { kind: 'aborted' }
-  }
-
-  const request = options.dispatch(greenApi.endpoints.receiveNotification.initiate())
-  options.requestHolder.current = request
-  const unbindAbort = bindRequestAbort(options.signal, request)
-
-  try {
-    const result: unknown = await request
-    if (options.signal.aborted || isAbortedResult(result)) {
-      return { kind: 'aborted' }
-    }
-
-    if (isErrorResult(result)) {
-      return { kind: 'failed', failureKind: classifyPollingFailure(result.error) }
-    }
-
-    if (!isRecord(result) || !isReceiveData(result.data)) {
-      return { kind: 'failed', failureKind: 'transient' }
-    }
-
-    return { kind: 'ok', data: result.data }
-  } catch (error) {
-    if (options.signal.aborted || classifyPollingFailure(error) === 'aborted') {
-      return { kind: 'aborted' }
-    }
-
-    return { kind: 'failed', failureKind: classifyPollingFailure(error) }
-  } finally {
-    unbindAbort()
-    request.reset()
-    options.requestHolder.current = null
-  }
-}
-
-async function acknowledgeReceipt(options: {
-  dispatch: AppDispatch
-  receiptId: number
-  signal: AbortSignal
-  isCurrentRun: () => boolean
-  requestHolder: RequestHolder
-}): Promise<
-  | 'deleted'
-  | 'reconcile'
-  | 'aborted'
-  | { kind: 'transient' | 'auth' | 'configuration' | 'unavailable' }
-> {
-  if (!options.isCurrentRun()) {
-    return 'aborted'
-  }
-
-  const request = options.dispatch(
-    greenApi.endpoints.deleteNotification.initiate(options.receiptId),
-  )
-  options.requestHolder.current = request
-  const unbindAbort = bindRequestAbort(options.signal, request)
-
-  try {
-    const result: unknown = await request
-    if (!options.isCurrentRun() || options.signal.aborted || isAbortedResult(result)) {
-      return 'aborted'
-    }
-
-    if (isErrorResult(result)) {
-      const failureKind = classifyPollingFailure(result.error)
-      if (failureKind === 'aborted') {
-        return 'aborted'
-      }
-      if (
-        failureKind === 'auth' ||
-        failureKind === 'configuration' ||
-        failureKind === 'unavailable' ||
-        failureKind === 'transient'
-      ) {
-        return { kind: failureKind }
-      }
-      return { kind: 'transient' }
-    }
-
-    if (!isRecord(result) || !isDeleteData(result.data)) {
-      return { kind: 'transient' }
-    }
-
-    return result.data.result ? 'deleted' : 'reconcile'
-  } catch (error) {
-    if (!options.isCurrentRun() || classifyPollingFailure(error) === 'aborted') {
-      return 'aborted'
-    }
-
-    const failureKind = classifyPollingFailure(error)
-    if (
-      failureKind === 'auth' ||
-      failureKind === 'configuration' ||
-      failureKind === 'unavailable' ||
-      failureKind === 'transient'
-    ) {
-      return { kind: failureKind }
-    }
-
-    return { kind: 'transient' }
-  } finally {
-    unbindAbort()
-    request.reset()
-    options.requestHolder.current = null
-  }
-}
-
-function bindRequestAbort(signal: AbortSignal, request: MutationHandle): () => void {
-  const abortRequest = () => {
-    request.abort()
-  }
-
-  if (signal.aborted) {
-    abortRequest()
-    return () => undefined
-  }
-
-  signal.addEventListener('abort', abortRequest)
-  return () => {
-    signal.removeEventListener('abort', abortRequest)
+    releaseRequestHolder(requestHolder)
   }
 }
 
@@ -464,35 +388,6 @@ function createAbortError(): DOMException {
   return new DOMException('Aborted', 'AbortError')
 }
 
-function isAbortedResult(result: unknown): boolean {
-  return isErrorResult(result) && classifyPollingFailure(result.error) === 'aborted'
-}
-
-function isErrorResult(result: unknown): result is { error: unknown } {
-  return isRecord(result) && 'error' in result && result.error !== undefined
-}
-
-function isReceiveData(value: unknown): value is ReceiveNotificationResponse {
-  if (!isRecord(value) || typeof value.kind !== 'string') {
-    return false
-  }
-
-  if (value.kind === 'idle') {
-    return true
-  }
-
-  return (
-    value.kind === 'notification' &&
-    typeof value.receiptId === 'number' &&
-    Number.isSafeInteger(value.receiptId) &&
-    isNormalizedNotification(value.notification)
-  )
-}
-
-function isDeleteData(value: unknown): value is { result: boolean } {
-  return isRecord(value) && typeof value.result === 'boolean'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+function classifyLoopAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
 }

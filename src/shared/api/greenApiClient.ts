@@ -426,14 +426,17 @@ function parseSendMessageResponse(payload: unknown): SendMessageResponse {
 }
 
 function parseReceiveNotificationResponse(payload: unknown): ReceiveNotificationResponse {
-  if (!isRecord(payload) || !isSafeReceiptId(payload.receiptId) || !('body' in payload)) {
+  if (!isRecord(payload) || !isSafeReceiptId(payload.receiptId)) {
     throw { kind: 'invalidResponse' } satisfies ApiError
   }
+
+  // A validated receipt with a missing, null or unprocessable body is recoverable malformed input.
+  const body = Object.hasOwn(payload, 'body') ? payload.body : undefined
 
   return {
     kind: 'notification',
     receiptId: payload.receiptId,
-    notification: normalizeIncomingNotification(payload.body),
+    notification: normalizeIncomingNotification(body),
   }
 }
 

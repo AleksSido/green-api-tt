@@ -10,6 +10,7 @@ export function startPollingLoop(
   store: AppStore,
   options?: {
     timings?: Partial<PollingTimings>
+    confirmedSkipReceiptId?: number
     onStatus?: (status: PollingUiStatus) => void
   },
 ) {
@@ -26,6 +27,7 @@ export function startPollingLoop(
     attemptId,
     signal: controller.signal,
     timings: { ...SHORT_POLLING_TIMINGS, ...options?.timings },
+    confirmedSkipReceiptId: options?.confirmedSkipReceiptId,
     onStatus: (status) => {
       statuses.push(status)
       options?.onStatus?.(status)

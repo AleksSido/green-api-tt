@@ -187,7 +187,7 @@ describe('runNotificationPollingLoop', () => {
     const { controller, loop, statuses } = startPollingLoop(store)
     try {
       await waitFor(
-        () => statuses.some((status) => status.kind === 'paused'),
+        () => statuses.some((status) => status.kind === 'recoverable'),
         'malformed text did not pause',
       )
       await loop
@@ -438,7 +438,11 @@ describe('runNotificationPollingLoop', () => {
       await loop
 
       const paused = statuses.find((status) => status.kind === 'paused')
-      expect(paused).toMatchObject({ kind: 'paused', canRetry: true })
+      expect(paused).toMatchObject({
+        kind: 'paused',
+        canRetry: true,
+        message: 'Получение сообщений приостановлено.',
+      })
       expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
       expect(deleted).toHaveLength(5)
       expect(receiveCalls).toBe(6)
@@ -858,6 +862,323 @@ describe('runNotificationPollingLoop', () => {
 
       await connectSession(store)
       expect(store.getState().session.attemptId).not.toBe(firstAttempt)
+      expect(store.getState().chat.conversations).toHaveLength(0)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('deletes only a confirmed skip receipt and then stores the next valid reply', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    const deleteHold = deferred<Response>()
+    let receiveCalls = 0
+    let deleteCalls = 0
+    const deleted: string[] = []
+
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 202,
+              idMessage: 'after-skip-1',
+              text: 'после пропуска',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        deleted.push(readReceiptId(call.url) ?? '')
+        if (deleted.at(-1) === '201') {
+          return abortableResponse(call.signal, deleteHold.promise)
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store, { confirmedSkipReceiptId: 201 })
+    try {
+      await waitFor(() => deleteCalls === 1, 'confirmed DELETE did not start')
+      expect(receiveCalls).toBe(0)
+      expect(deleted).toEqual(['201'])
+
+      deleteHold.resolve(jsonResponse({ result: true }))
+      await waitFor(() => deleted.includes('202'), 'next reply was not acknowledged')
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+      expect(store.getState().chat.conversations[0]?.messages[0]?.text).toBe('после пропуска')
+      expect(deleted).toEqual(['201', '202'])
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('retries a timed-out confirmed DELETE for the same receipt only', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let deleteCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        deleted.push(readReceiptId(call.url) ?? '')
+        if (deleteCalls === 1) {
+          return pendingUntilAbort(call.signal)
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store, { confirmedSkipReceiptId: 211 })
+    try {
+      await waitFor(() => deleteCalls === 1, 'confirmed DELETE did not start')
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(deleteCalls).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleteCalls === 2, 'timed-out confirmed DELETE was not retried')
+      expect(deleted).toEqual(['211', '211'])
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('reconciles a false confirmed DELETE against empty, different and corrected receipts', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return emptyResponse()
+        }
+        if (receiveCalls === 2) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 222,
+              idMessage: 'corrected-1',
+              text: 'исправленное',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        const receiptId = readReceiptId(call.url) ?? ''
+        deleted.push(receiptId)
+        if (receiptId === '221') {
+          return jsonResponse({ result: false })
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store, {
+      confirmedSkipReceiptId: 221,
+    })
+    try {
+      await waitFor(() => deleted.includes('221'), 'confirmed DELETE did not run')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.reconcileDelayMs)
+      await waitFor(() => receiveCalls >= 1, 'reconcile receive did not start')
+      expect(deleted).toEqual(['221'])
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.minIdleGapMs)
+      await waitFor(() => deleted.includes('222'), 'corrected receipt was not acknowledged')
+      expect(store.getState().chat.conversations[0]?.messages[0]?.text).toBe('исправленное')
+      expect(statuses.some((status) => status.kind === 'recoverable')).toBe(false)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('does not skip a different malformed receipt with approval for another receipt', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let receiveCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return jsonResponse({
+          receiptId: 232,
+          body: {
+            typeWebhook: 'incomingMessageReceived',
+            timestamp: 1763115112,
+            idMessage: 'bad-b',
+            senderData: { chatId: CHAT_A, chatType: 'user' },
+            messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: '   ' } },
+          },
+        })
+      }
+      if (methodName === 'deleteNotification') {
+        deleted.push(readReceiptId(call.url) ?? '')
+        return jsonResponse({ result: false })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store, {
+      confirmedSkipReceiptId: 231,
+    })
+    try {
+      await waitFor(() => deleted.includes('231'), 'confirmed DELETE did not run')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.reconcileDelayMs)
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'recoverable'),
+        'different malformed receipt did not pause',
+      )
+      await loop
+      expect(deleted).toEqual(['231'])
+      expect(receiveCalls).toBe(1)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('bounds reconciliation when the confirmed malformed receipt stays unchanged', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let receiveCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return jsonResponse({
+          receiptId: 241,
+          body: {
+            typeWebhook: 'incomingMessageReceived',
+            timestamp: 1763115112,
+            idMessage: 'bad-a',
+            senderData: { chatId: CHAT_A, chatType: 'user' },
+            messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: '   ' } },
+          },
+        })
+      }
+      if (methodName === 'deleteNotification') {
+        deleted.push(readReceiptId(call.url) ?? '')
+        return jsonResponse({ result: false })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store, {
+      timings: BACKOFF_TIMINGS,
+      confirmedSkipReceiptId: 241,
+    })
+    try {
+      await waitFor(() => deleted.length >= 1, 'confirmed DELETE did not run')
+      const backoffByAttempt = [20, 40, 80, 80]
+      for (const backoffMs of backoffByAttempt) {
+        const receiveBefore = receiveCalls
+        await expectNoRequestBeforeDelay(
+          () => receiveCalls,
+          receiveBefore,
+          BACKOFF_TIMINGS.reconcileDelayMs,
+        )
+        await waitFor(() => receiveCalls === receiveBefore + 1, 'reconcile receive did not start')
+        const deleteBefore = deleted.length
+        await expectNoRequestBeforeDelay(() => deleted.length, deleteBefore, backoffMs)
+        await waitFor(() => deleted.length === deleteBefore + 1, 'reconcile DELETE did not retry')
+      }
+
+      await expectNoRequestBeforeDelay(
+        () => receiveCalls,
+        receiveCalls,
+        BACKOFF_TIMINGS.reconcileDelayMs,
+      )
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'paused'),
+        'unchanged malformed receipt did not exhaust recovery',
+      )
+      await loop
+      expect(deleted.every((receiptId) => receiptId === '241')).toBe(true)
+      expect(statuses.at(-1)).toMatchObject({
+        kind: 'paused',
+        canRetry: true,
+        message: 'Получение сообщений приостановлено.',
+      })
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('cancels a confirmed DELETE on disconnect and ignores a late success', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    const pending = deferred<Response>()
+    let deleteCalls = 0
+    let receiveCalls = 0
+    let activeSignal: AbortSignal | undefined
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        activeSignal = call.signal
+        return abortableResponse(call.signal, pending.promise)
+      }
+      if (methodName === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store, { confirmedSkipReceiptId: 251 })
+    try {
+      await waitFor(() => deleteCalls === 1, 'confirmed DELETE did not start')
+      store.dispatch(disconnect())
+      controller.abort()
+      expect(activeSignal?.aborted).toBe(true)
+      pending.resolve(jsonResponse({ result: true }))
+      await loop
+      expect(receiveCalls).toBe(0)
+      await connectSession(store)
       expect(store.getState().chat.conversations).toHaveLength(0)
     } finally {
       await stopPollingLoop(controller, loop)

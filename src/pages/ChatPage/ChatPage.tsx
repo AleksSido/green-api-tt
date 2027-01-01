@@ -7,6 +7,7 @@ import { ChatListItem } from '@/entities/chat/ui/ChatListItem'
 import { NewChatDialog } from '@/features/create-chat/ui/NewChatDialog'
 import { useNotificationPolling } from '@/features/receive-messages/model/useNotificationPolling'
 import { PollingStatusBanner } from '@/features/receive-messages/ui/PollingStatusBanner'
+import { SkipNotificationDialog } from '@/features/receive-messages/ui/SkipNotificationDialog'
 import { Button } from '@/shared/ui/Button/Button'
 import type { ChatOutletContext } from './chatOutletContext'
 import styles from './ChatPage.module.css'
@@ -16,20 +17,43 @@ export function ChatPage() {
   const conversations = useAppSelector(selectConversations)
   const selectedChatMatch = useMatch({ path: '/chat/:chatId', end: true })
   const [isNewChatOpen, setIsNewChatOpen] = useState(false)
-  const { status: pollingStatus, retryPolling } = useNotificationPolling()
+  const {
+    status: pollingStatus,
+    confirmation,
+    retryPolling,
+    openSkipConfirmation,
+    cancelSkipConfirmation,
+    confirmSkipNotification,
+  } = useNotificationPolling()
   const hasSelection = Boolean(selectedChatMatch)
   const outletContext: ChatOutletContext = {
-    openNewChat: () => setIsNewChatOpen(true),
+    openNewChat: () => {
+      cancelSkipConfirmation()
+      setIsNewChatOpen(true)
+    },
+  }
+
+  function openNewChatDialog() {
+    cancelSkipConfirmation()
+    setIsNewChatOpen(true)
   }
 
   return (
     <div className={styles.shell}>
-      <PollingStatusBanner status={pollingStatus} onRetry={retryPolling} />
+      <PollingStatusBanner
+        status={pollingStatus}
+        onRetry={retryPolling}
+        onSkip={() => {
+          if (!isNewChatOpen) {
+            openSkipConfirmation()
+          }
+        }}
+      />
       <div className={styles.page} data-has-selection={hasSelection ? 'true' : 'false'}>
         <aside className={styles.sidebar} aria-label="Чаты">
           <header className={styles.sidebarHeader}>
             <h1 className={styles.sidebarTitle}>Чаты</h1>
-            <Button className={styles.newChat} type="button" onClick={() => setIsNewChatOpen(true)}>
+            <Button className={styles.newChat} type="button" onClick={openNewChatDialog}>
               Новый чат
             </Button>
           </header>
@@ -37,7 +61,7 @@ export function ChatPage() {
             {conversations.length === 0 ? (
               <div className={styles.sidebarEmpty}>
                 <p className={styles.sidebarEmptyTitle}>Начните общение</p>
-                <Button type="button" onClick={() => setIsNewChatOpen(true)}>
+                <Button type="button" onClick={openNewChatDialog}>
                   Новый чат
                 </Button>
               </div>
@@ -65,6 +89,12 @@ export function ChatPage() {
           <Outlet context={outletContext} />
         </main>
         <NewChatDialog open={isNewChatOpen} onClose={() => setIsNewChatOpen(false)} />
+        <SkipNotificationDialog
+          open={Boolean(confirmation) && !isNewChatOpen}
+          confirmation={confirmation}
+          onCancel={cancelSkipConfirmation}
+          onConfirm={confirmSkipNotification}
+        />
       </div>
     </div>
   )
