@@ -9,6 +9,7 @@ export type LookupErrorCode =
   | 'timeout'
   | 'invalidResponse'
   | 'clientUnavailable'
+  | 'identityConflict'
   | 'unknown'
 
 const LOOKUP_ERROR_MESSAGES: Record<LookupErrorCode, string> = {
@@ -20,6 +21,8 @@ const LOOKUP_ERROR_MESSAGES: Record<LookupErrorCode, string> = {
   timeout: 'Время ожидания ответа истекло. Повторите попытку.',
   invalidResponse: 'Получен некорректный ответ сервера.',
   clientUnavailable: 'Сессия недоступна. Подключитесь снова.',
+  identityConflict:
+    'Не удалось однозначно определить получателя. Проверьте номер телефона и повторите попытку.',
   unknown: 'Не удалось проверить номер. Повторите попытку.',
 }
 

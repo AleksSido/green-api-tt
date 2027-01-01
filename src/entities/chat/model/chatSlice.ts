@@ -12,6 +12,7 @@ import type {
 
 const initialState: ChatState = {
   conversations: [],
+  conflictedPhoneNumbers: [],
 }
 
 const chatSlice = createSlice({
@@ -125,6 +126,19 @@ const chatSlice = createSlice({
 
       conversation.draft = ''
     },
+    phoneIdentityConflictRecorded(state, action: PayloadAction<string>) {
+      const phoneNumber = action.payload
+      if (state.conflictedPhoneNumbers.includes(phoneNumber)) {
+        return
+      }
+
+      state.conflictedPhoneNumbers.push(phoneNumber)
+    },
+    phoneIdentityConflictCleared(state, action: PayloadAction<string>) {
+      state.conflictedPhoneNumbers = state.conflictedPhoneNumbers.filter(
+        (phoneNumber) => phoneNumber !== action.payload,
+      )
+    },
     incomingTextReceived(state, action: PayloadAction<IncomingTextInput>) {
       const input = action.payload
       let conversation = state.conversations.find((item) => item.chatId === input.chatId)
@@ -208,6 +222,8 @@ export const {
   outgoingMessageAccepted,
   outgoingMessageFailed,
   submittedDraftCleared,
+  phoneIdentityConflictRecorded,
+  phoneIdentityConflictCleared,
   incomingTextReceived,
 } = chatSlice.actions
 export const chatReducer = chatSlice.reducer

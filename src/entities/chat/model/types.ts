@@ -34,6 +34,7 @@ export type Conversation = {
 
 export type ChatState = {
   conversations: Conversation[]
+  conflictedPhoneNumbers: string[]
 }
 
 export type NewConversationInput = {

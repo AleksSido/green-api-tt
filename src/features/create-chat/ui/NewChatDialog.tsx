@@ -193,7 +193,7 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
         return
       }
 
-      const conversationId = dispatch(
+      const resolution = dispatch(
         selectOrCreateConversation({
           chatId: result.data.chatId,
           phoneNumber: normalized.phoneNumber,
@@ -201,11 +201,21 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
         }),
       )
 
-      if (!conversationId || !isCurrentAttempt(attemptId) || !connectedRef.current) {
+      if (!isCurrentAttempt(attemptId) || !connectedRef.current) {
         return
       }
 
-      openResolvedConversation(conversationId)
+      if (resolution.kind === 'identityConflict') {
+        setFormError(mapLookupErrorMessage('identityConflict'))
+        return
+      }
+
+      if (resolution.kind !== 'resolved') {
+        setFormError(mapLookupErrorMessage('unknown'))
+        return
+      }
+
+      openResolvedConversation(resolution.conversationId)
     } catch (error) {
       if (!isCurrentAttempt(attemptId) || !openRef.current || !connectedRef.current) {
         return

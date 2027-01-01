@@ -263,4 +263,81 @@ describe('AppRoutes', () => {
       expect(store.getState().chat.conversations).toHaveLength(0)
     })
   })
+
+  it('keeps a same-second reply after the outgoing message and shows it in the sidebar', async () => {
+    vi.setSystemTime(CLOCK_START_MS)
+    const { store } = createTestStore()
+    activeStore = store
+    const receiveQueue = createHeldReceiveQueue()
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      if (methodName === 'checkAccount') {
+        return jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' })
+      }
+      if (methodName === 'sendMessage') {
+        return jsonResponse({ idMessage: 'OUT-UI-SAME-SECOND' })
+      }
+      if (methodName === 'receiveNotification') {
+        return receiveQueue.hold(call)
+      }
+      if (methodName === 'deleteNotification') {
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { user } = renderApp({ store })
+    await fillCredentials(user, FAKE_CREDENTIALS)
+    expect(await screen.findByRole('heading', { name: 'Чаты' })).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(receiveQueue.pendingCount()).toBe(1)
+    })
+
+    await user.click(screen.getAllByRole('button', { name: 'Новый чат' })[0]!)
+    await user.type(screen.getByLabelText('Номер телефона'), '+7 999 000-11-22')
+    await user.click(screen.getByRole('button', { name: 'Создать чат' }))
+
+    const composer = await screen.findByLabelText('Текст сообщения')
+    await user.type(composer, OUTGOING_TEXT)
+    await user.click(screen.getByRole('button', { name: 'Отправить' }))
+
+    const conversation = await screen.findByRole('region', { name: 'Диалог' })
+    expect(await within(conversation).findByText(OUTGOING_TEXT)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(store.getState().chat.conversations[0]?.messages[0]?.status).toBe('accepted')
+    })
+    expect(store.getState().chat.conversations[0]?.messages[0]?.timestamp).toBe(CLOCK_START_MS)
+
+    receiveQueue.release(
+      jsonResponse(
+        textNotification({
+          receiptId: INCOMING_RECEIPT_ID,
+          chatId: CHAT_A,
+          idMessage: INCOMING_PROVIDER_ID,
+          text: INCOMING_TEXT,
+          timestamp: Math.floor(CLOCK_START_MS / 1000),
+          chatType: 'user',
+          senderPhoneNumber: PHONE_A,
+          senderName: 'Анна Тестовая',
+        }),
+      ),
+    )
+
+    expect(await within(conversation).findByText(INCOMING_TEXT)).toBeInTheDocument()
+    const outgoingNode = within(conversation).getByText(OUTGOING_TEXT)
+    const incomingNode = within(conversation).getByText(INCOMING_TEXT)
+    expect(
+      outgoingNode.compareDocumentPosition(incomingNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    const sidebar = screen.getByRole('navigation', { name: 'Список чатов' })
+    expect(await within(sidebar).findByText(INCOMING_TEXT)).toBeInTheDocument()
+    expect(
+      store.getState().chat.conversations[0]?.messages.map((message) => message.timestamp),
+    ).toEqual([CLOCK_START_MS, Math.floor(CLOCK_START_MS / 1000) * 1000])
+  })
 })

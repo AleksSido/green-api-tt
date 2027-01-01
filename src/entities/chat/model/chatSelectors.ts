@@ -31,7 +31,22 @@ export function selectConversationByPhoneNumber(
   state: ChatRootState,
   phoneNumber: string,
 ): Conversation | undefined {
-  return state.chat.conversations.find((conversation) => conversation.phoneNumber === phoneNumber)
+  return selectConversationsByPhoneNumber(state, phoneNumber)[0]
+}
+
+export function selectConversationsByPhoneNumber(
+  state: ChatRootState,
+  phoneNumber: string,
+): Conversation[] {
+  return state.chat.conversations.filter((conversation) => conversation.phoneNumber === phoneNumber)
+}
+
+export function selectConflictedPhoneNumbers(state: ChatRootState): string[] {
+  return state.chat.conflictedPhoneNumbers
+}
+
+export function selectIsPhoneNumberConflicted(state: ChatRootState, phoneNumber: string): boolean {
+  return state.chat.conflictedPhoneNumbers.includes(phoneNumber)
 }
 
 export const selectConversationMessages = createSelector(
@@ -70,9 +85,9 @@ export function selectConversationHasPendingSend(
 }
 
 export const selectConversationPreviewById = createSelector(
-  [(state: ChatRootState, conversationId: string) => selectConversationById(state, conversationId)],
-  (conversation): ConversationPreview | undefined => {
-    const lastMessage = sortMessagesChronologically(conversation?.messages ?? []).at(-1)
+  [selectConversationMessages],
+  (messages): ConversationPreview | undefined => {
+    const lastMessage = messages.at(-1)
     if (!lastMessage) {
       return undefined
     }
@@ -85,5 +100,9 @@ export const selectConversationPreviewById = createSelector(
 )
 
 function sortMessagesChronologically(messages: ChatMessage[]): ChatMessage[] {
-  return [...messages].sort((left, right) => left.timestamp - right.timestamp)
+  // Outgoing timestamps use local milliseconds; provider timestamps are whole seconds.
+  // Compare at second precision and keep insertion order when the seconds match.
+  return [...messages].sort(
+    (left, right) => Math.floor(left.timestamp / 1000) - Math.floor(right.timestamp / 1000),
+  )
 }
