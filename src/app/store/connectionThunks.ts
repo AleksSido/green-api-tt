@@ -1,3 +1,4 @@
+import { nanoid } from '@reduxjs/toolkit'
 import {
   mapApiErrorToConnectionError,
   mapProviderStateToConnectionError,
@@ -9,9 +10,10 @@ import {
   connectionSucceeded,
   sessionReset,
 } from '@/features/connection/model/sessionSlice'
+import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
 import type { ClientManager } from '@/shared/api/clientManager'
 import { greenApi } from '@/shared/api/greenApi'
-import type { ApiError, Credentials } from '@/shared/api/types'
+import type { Credentials } from '@/shared/api/types'
 import type { AppDispatch, AppThunk, RootState } from './store'
 
 export function connect(credentials: Credentials): AppThunk<Promise<void>> {
@@ -59,7 +61,7 @@ export function connect(credentials: Credentials): AppThunk<Promise<void>> {
           getState,
           extra.clientManager,
           attemptId,
-          mapApiErrorToConnectionError(sanitizeUnknownApiError(result.error)),
+          mapApiErrorToConnectionError(normalizeApiError(result.error)),
         )
         return
       }
@@ -158,48 +160,26 @@ function isCurrentAttempt(getState: () => RootState, attemptId: string): boolean
 }
 
 function createAttemptId(): string {
-  return crypto.randomUUID()
+  return nanoid()
 }
 
 function isAbortedQueryResult(result: { error?: unknown }): boolean {
-  return isAbortLike(result.error) || isApiErrorKind(result.error, 'aborted')
-}
-
-function sanitizeUnknownApiError(error: unknown): ApiError {
-  if (!isRecord(error) || typeof error.kind !== 'string') {
-    return { kind: 'unknown' }
+  if (result.error === undefined) {
+    return false
   }
 
-  switch (error.kind) {
-    case 'invalidInput':
-    case 'aborted':
-    case 'network':
-    case 'invalidResponse':
-    case 'clientUnavailable':
-    case 'unknown':
-      return { kind: error.kind }
-    case 'http':
-      if (typeof error.status === 'number' && Number.isInteger(error.status)) {
-        return { kind: 'http', status: error.status }
-      }
-      return { kind: 'unknown' }
-    default:
-      return { kind: 'unknown' }
+  const normalized = normalizeApiError(result.error)
+  if (normalized.kind === 'timeout') {
+    return false
   }
+
+  return normalized.kind === 'aborted' || isAbortError(result.error)
 }
 
 function isAbortLike(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError') ||
-    (isRecord(error) && error.name === 'AbortError')
-  )
-}
+  if (normalizeApiError(error).kind === 'timeout') {
+    return false
+  }
 
-function isApiErrorKind(error: unknown, kind: ApiError['kind']): boolean {
-  return isRecord(error) && error.kind === kind
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  return isAbortError(error)
 }

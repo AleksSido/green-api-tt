@@ -8,6 +8,7 @@ export type OutgoingMessageError =
   | 'rateLimited'
   | 'serviceUnavailable'
   | 'network'
+  | 'timeout'
   | 'invalidResponse'
   | 'clientUnavailable'
   | 'unknown'

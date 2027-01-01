@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppStore } from '@/app/store/store'
 import {
   conversationAdded,
@@ -12,6 +12,7 @@ import {
   deferred,
   installMockFetch,
   jsonResponse,
+  pendingUntilAbort,
   readMethodName,
   unexpectedFetch,
 } from '@/test/fetchGuard'
@@ -47,6 +48,7 @@ describe('sendConversationMessage', () => {
       cleanupTestStore(activeStore)
       activeStore = undefined
     }
+    vi.useRealTimers()
   })
 
   it('prevents double submission and applies a late success to the original conversation', async () => {
@@ -137,5 +139,92 @@ describe('sendConversationMessage', () => {
 
     await connectSession(store)
     expect(store.getState().chat.conversations).toHaveLength(0)
+  })
+
+  it('marks a send timeout as uncertain, keeps the draft and does not resend', async () => {
+    vi.useFakeTimers()
+    const { store, firstId } = await openConnectedChat()
+    let sendCalls = 0
+
+    installMockFetch((call) => {
+      if (readMethodName(call.url) === 'sendMessage') {
+        sendCalls += 1
+        return pendingUntilAbort(call.signal)
+      }
+      unexpectedFetch(call)
+    })
+
+    const send = store.dispatch(sendConversationMessage(firstId))
+    try {
+      await Promise.resolve()
+      expect(store.getState().chat.conversations[0]?.messages[0]?.status).toBe('pending')
+
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(store.getState().chat.conversations[0]?.messages[0]?.status).toBe('pending')
+
+      await vi.advanceTimersByTimeAsync(1)
+      await send
+
+      const conversation = store.getState().chat.conversations[0]
+      expect(sendCalls).toBe(1)
+      expect(conversation?.messages[0]?.status).toBe('uncertain')
+      expect(conversation?.draft).toBe('исходный текст')
+      expect(conversation?.messages[0]?.status).not.toBe('pending')
+    } finally {
+      await send.catch(() => undefined)
+    }
+  })
+
+  it.each([
+    { status: 504, expected: 'uncertain' },
+    { status: 400, expected: 'failed' },
+  ] as const)(
+    'classifies HTTP $status as $expected without retrying',
+    async ({ status, expected }) => {
+      const { store, firstId } = await openConnectedChat()
+      let sendCalls = 0
+
+      installMockFetch((call) => {
+        if (readMethodName(call.url) === 'sendMessage') {
+          sendCalls += 1
+          return jsonResponse({ message: 'RAW_ERROR_DETAIL_MARKER' }, status)
+        }
+        unexpectedFetch(call)
+      })
+
+      await store.dispatch(sendConversationMessage(firstId))
+      const conversation = store.getState().chat.conversations[0]
+      expect(sendCalls).toBe(1)
+      expect(conversation?.messages[0]?.status).toBe(expected)
+      expect(conversation?.draft).toBe('исходный текст')
+    },
+  )
+
+  it('does not display a late send timeout after disconnect', async () => {
+    vi.useFakeTimers()
+    const { store, firstId } = await openConnectedChat()
+
+    installMockFetch((call) => {
+      if (readMethodName(call.url) === 'sendMessage') {
+        return pendingUntilAbort(call.signal)
+      }
+      if (readMethodName(call.url) === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      unexpectedFetch(call)
+    })
+
+    const send = store.dispatch(sendConversationMessage(firstId))
+    try {
+      await Promise.resolve()
+      cleanupTestStore(store)
+      await vi.advanceTimersByTimeAsync(20_000)
+      await send
+
+      expect(store.getState().session.status).toBe('disconnected')
+      expect(store.getState().chat.conversations).toHaveLength(0)
+    } finally {
+      await send.catch(() => undefined)
+    }
   })
 })

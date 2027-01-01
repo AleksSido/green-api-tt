@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connect } from '@/app/store/connectionThunks'
 import { connectionFailed, connectionStarted } from '@/features/connection/model/sessionSlice'
 import {
+  delayedHeadersThenStalledBody,
+  deferred,
   emptyResponse,
   installMockFetch,
   jsonResponse,
   pendingUntilAbort,
   readMethodName,
+  stalledBodyUntilAbort,
   unexpectedFetch,
 } from '@/test/fetchGuard'
 import { CREDENTIAL_MARKERS, FAKE_CREDENTIALS, PHONE_A } from '@/test/fixtures'
@@ -20,6 +23,43 @@ const client = () =>
     idInstance: `  ${FAKE_CREDENTIALS.idInstance}  `,
     apiTokenInstance: `  ${FAKE_CREDENTIALS.apiTokenInstance}  `,
   })
+
+const METHOD_BUDGETS = [
+  {
+    methodName: 'getStateInstance',
+    timeoutMs: 15_000,
+    invoke: (api: ReturnType<typeof client>, signal?: AbortSignal) => api.getStateInstance(signal),
+  },
+  {
+    methodName: 'checkAccount',
+    timeoutMs: 15_000,
+    invoke: (api: ReturnType<typeof client>, signal?: AbortSignal) =>
+      api.checkAccount(PHONE_A, signal),
+  },
+  {
+    methodName: 'sendMessage',
+    timeoutMs: 20_000,
+    invoke: (api: ReturnType<typeof client>, signal?: AbortSignal) =>
+      api.sendMessage({ chatId: '10000000', message: 'Привет' }, signal),
+  },
+  {
+    methodName: 'receiveNotification',
+    timeoutMs: 35_000,
+    invoke: (api: ReturnType<typeof client>, signal?: AbortSignal) =>
+      api.receiveNotification(signal),
+  },
+  {
+    methodName: 'deleteNotification',
+    timeoutMs: 15_000,
+    invoke: (api: ReturnType<typeof client>, signal?: AbortSignal) =>
+      api.deleteNotification(42, signal),
+  },
+] as const
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve()
+  await Promise.resolve()
+}
 
 describe('greenApiClient', () => {
   it('sends representative GET, POST and DELETE requests through the real client', async () => {
@@ -193,5 +233,176 @@ describe('greenApiClient', () => {
     } finally {
       cleanupTestStore(store)
     }
+  })
+
+  describe('request deadlines', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it.each(METHOD_BUDGETS)(
+      'aborts $methodName at the $timeoutMs ms budget',
+      async ({ methodName, timeoutMs, invoke }) => {
+        vi.useFakeTimers()
+        const api = client()
+        const calls = installMockFetch((call) => {
+          if (readMethodName(call.url) === methodName) {
+            return pendingUntilAbort(call.signal)
+          }
+          unexpectedFetch(call)
+        })
+
+        const pending = invoke(api)
+        let settled = false
+        void pending.then(
+          () => {
+            settled = true
+          },
+          () => {
+            settled = true
+          },
+        )
+
+        try {
+          await flushMicrotasks()
+          expect(calls).toHaveLength(1)
+          expect(calls[0]?.signal?.aborted).toBe(false)
+
+          await vi.advanceTimersByTimeAsync(timeoutMs - 1)
+          expect(settled).toBe(false)
+          expect(calls[0]?.signal?.aborted).toBe(false)
+
+          const assertion = expect(pending).rejects.toEqual({ kind: 'timeout' })
+          await vi.advanceTimersByTimeAsync(1)
+          await assertion
+          expect(calls[0]?.signal?.aborted).toBe(true)
+        } finally {
+          await vi.runOnlyPendingTimersAsync()
+          await pending.catch(() => undefined)
+        }
+      },
+    )
+
+    it('uses the original budget when the body stalls after headers', async () => {
+      vi.useFakeTimers()
+      const api = client()
+      const headersReady = deferred<void>()
+      const calls = installMockFetch((call) =>
+        delayedHeadersThenStalledBody(call.signal, headersReady.promise),
+      )
+
+      const pending = api.getStateInstance()
+      let settled = false
+      void pending.then(
+        () => {
+          settled = true
+        },
+        () => {
+          settled = true
+        },
+      )
+
+      try {
+        await flushMicrotasks()
+        await vi.advanceTimersByTimeAsync(14_000)
+        headersReady.resolve()
+        await flushMicrotasks()
+        expect(settled).toBe(false)
+        expect(calls[0]?.signal?.aborted).toBe(false)
+
+        await vi.advanceTimersByTimeAsync(999)
+        expect(settled).toBe(false)
+        expect(calls[0]?.signal?.aborted).toBe(false)
+
+        const assertion = expect(pending).rejects.toEqual({ kind: 'timeout' })
+        await vi.advanceTimersByTimeAsync(1)
+        await assertion
+        expect(calls[0]?.signal?.aborted).toBe(true)
+      } finally {
+        headersReady.resolve()
+        await vi.runOnlyPendingTimersAsync()
+        await pending.catch(() => undefined)
+      }
+    })
+
+    it('times out a body that stalls immediately after headers', async () => {
+      vi.useFakeTimers()
+      const api = client()
+      const calls = installMockFetch((call) => stalledBodyUntilAbort(call.signal))
+      const pending = api.getStateInstance()
+
+      try {
+        await flushMicrotasks()
+        await vi.advanceTimersByTimeAsync(14_999)
+        expect(calls[0]?.signal?.aborted).toBe(false)
+
+        const assertion = expect(pending).rejects.toEqual({ kind: 'timeout' })
+        await vi.advanceTimersByTimeAsync(1)
+        await assertion
+      } finally {
+        await vi.runOnlyPendingTimersAsync()
+        await pending.catch(() => undefined)
+      }
+    })
+
+    it('does not start Fetch when the caller signal is already aborted', async () => {
+      const api = client()
+      const controller = new AbortController()
+      controller.abort()
+      const calls = installMockFetch((call) => unexpectedFetch(call))
+
+      await expect(api.getStateInstance(controller.signal)).rejects.toEqual({ kind: 'aborted' })
+      expect(calls).toHaveLength(0)
+    })
+
+    it('keeps caller cancellation distinct from timeout and preserves the first cause', async () => {
+      vi.useFakeTimers()
+      const api = client()
+      installMockFetch((call) => pendingUntilAbort(call.signal))
+
+      const cancelled = new AbortController()
+      const cancelledPending = api.getStateInstance(cancelled.signal)
+      try {
+        await flushMicrotasks()
+        cancelled.abort()
+        await expect(cancelledPending).rejects.toEqual({ kind: 'aborted' })
+        await vi.advanceTimersByTimeAsync(15_000)
+      } finally {
+        await cancelledPending.catch(() => undefined)
+      }
+
+      const timedOut = new AbortController()
+      const timeoutPending = api.getStateInstance(timedOut.signal)
+      try {
+        await flushMicrotasks()
+        const assertion = expect(timeoutPending).rejects.toEqual({ kind: 'timeout' })
+        await vi.advanceTimersByTimeAsync(15_000)
+        timedOut.abort()
+        await assertion
+      } finally {
+        await timeoutPending.catch(() => undefined)
+        await vi.runOnlyPendingTimersAsync()
+      }
+    })
+
+    it('clears timers and listeners after success so a later abort cannot fire', async () => {
+      vi.useFakeTimers()
+      const api = client()
+      const controller = new AbortController()
+      const addSpy = vi.spyOn(controller.signal, 'addEventListener')
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener')
+      const calls = installMockFetch(() => jsonResponse({ stateInstance: 'authorized' }))
+
+      await expect(api.getStateInstance(controller.signal)).resolves.toEqual({
+        stateInstance: 'authorized',
+      })
+      expect(addSpy).toHaveBeenCalled()
+      expect(removeSpy).toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(calls[0]?.signal?.aborted).toBe(false)
+      controller.abort()
+      expect(calls[0]?.signal?.aborted).toBe(false)
+    })
   })
 })

@@ -40,6 +40,46 @@ export function pendingUntilAbort(signal?: AbortSignal): Promise<Response> {
   return abortableResponse(signal, new Promise<Response>(() => undefined))
 }
 
+export function stalledBodyUntilAbort(signal?: AbortSignal, status = 200): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const fail = () => {
+        try {
+          controller.error(abortError())
+        } catch {
+          // The stream may already be closed after abort or cancel.
+        }
+      }
+
+      if (!signal) {
+        return
+      }
+
+      if (signal.aborted) {
+        fail()
+        return
+      }
+
+      signal.addEventListener('abort', fail, { once: true })
+    },
+  })
+
+  return new Response(stream, {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+export function delayedHeadersThenStalledBody(
+  signal: AbortSignal | undefined,
+  headersReady: Promise<void>,
+): Promise<Response> {
+  return abortableResponse(
+    signal,
+    headersReady.then(() => stalledBodyUntilAbort(signal)),
+  )
+}
+
 export function abortableResponse(
   signal: AbortSignal | undefined,
   response: Response | Promise<Response>,

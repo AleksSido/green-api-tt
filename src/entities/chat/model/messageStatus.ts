@@ -6,6 +6,7 @@ const SEND_ERROR_MESSAGES: Record<OutgoingMessageError, string> = {
   rateLimited: 'Слишком много запросов. Повторите попытку позже.',
   serviceUnavailable: 'Сервис GREEN-API временно недоступен.',
   network: 'Не удалось выполнить сетевой запрос.',
+  timeout: 'Время ожидания ответа истекло. Повторите попытку.',
   invalidResponse: 'Получен некорректный ответ сервера.',
   clientUnavailable: 'Сессия недоступна. Подключитесь снова.',
   unknown: 'Не удалось отправить сообщение. Повторите попытку.',

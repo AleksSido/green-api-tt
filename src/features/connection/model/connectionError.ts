@@ -7,6 +7,7 @@ export type ConnectionErrorCode =
   | 'rateLimited'
   | 'serviceUnavailable'
   | 'network'
+  | 'timeout'
   | 'invalidResponse'
   | 'clientUnavailable'
   | 'unknown'
@@ -22,6 +23,7 @@ const CONNECTION_ERROR_MESSAGES: Record<ConnectionErrorCode, string> = {
   rateLimited: 'Слишком много запросов. Повторите попытку позже.',
   serviceUnavailable: 'Сервис GREEN-API временно недоступен.',
   network: 'Не удалось выполнить сетевой запрос.',
+  timeout: 'Время ожидания ответа истекло. Повторите попытку.',
   invalidResponse: 'Получен некорректный ответ сервера.',
   clientUnavailable: 'Не удалось подключиться. Повторите попытку.',
   unknown: 'Не удалось подключиться. Повторите попытку.',
@@ -39,6 +41,8 @@ export function mapApiErrorToConnectionError(error: ApiError): ConnectionErrorCo
       return 'invalidInput'
     case 'network':
       return 'network'
+    case 'timeout':
+      return 'timeout'
     case 'invalidResponse':
       return 'invalidResponse'
     case 'clientUnavailable':

@@ -35,6 +35,7 @@ export type DeleteNotificationResponse = {
 export type ApiError =
   | { kind: 'invalidInput' }
   | { kind: 'aborted' }
+  | { kind: 'timeout' }
   | { kind: 'network' }
   | { kind: 'http'; status: number }
   | { kind: 'invalidResponse' }

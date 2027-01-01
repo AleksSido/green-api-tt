@@ -1,4 +1,5 @@
 import type { OutgoingMessageError, OutgoingMessageStatus } from '@/entities/chat/model/types'
+import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
 import type { ApiError } from '@/shared/api/types'
 
 export type SettledSendFailure = {
@@ -7,11 +8,22 @@ export type SettledSendFailure = {
 }
 
 export function resolveSettledSendFailure(error: unknown): SettledSendFailure {
-  const apiError = readApiError(error)
+  if (error == null) {
+    return { status: 'uncertain', error: 'unknown' }
+  }
 
-  if (isAbortedSendError(error) || !apiError || apiError.kind === 'unknown') {
+  const apiError = readSendApiError(error)
+
+  if (isAbortedSendError(error, apiError) || apiError.kind === 'unknown') {
     // Abort or an unrecognized shape cannot confirm whether the provider accepted the message.
     return { status: 'uncertain', error: 'unknown' }
+  }
+
+  if (apiError.kind === 'http') {
+    return {
+      status: isUncertainHttpStatus(apiError.status) ? 'uncertain' : 'failed',
+      error: mapHttpStatusToSendError(apiError.status),
+    }
   }
 
   const sendError = mapApiErrorToSendError(error)
@@ -26,9 +38,13 @@ export function resolveSettledSendFailure(error: unknown): SettledSendFailure {
 }
 
 export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | null {
-  const apiError = readApiError(error)
+  if (error == null) {
+    return null
+  }
 
-  if (!apiError || apiError.kind === 'aborted') {
+  const apiError = readSendApiError(error)
+
+  if (apiError.kind === 'aborted' || (isAbortError(error) && apiError.kind !== 'timeout')) {
     return null
   }
 
@@ -37,6 +53,8 @@ export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | n
       return 'invalidInput'
     case 'network':
       return 'network'
+    case 'timeout':
+      return 'timeout'
     case 'invalidResponse':
       return 'invalidResponse'
     case 'clientUnavailable':
@@ -51,7 +69,7 @@ export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | n
 }
 
 export function isUncertainSendError(error: OutgoingMessageError): boolean {
-  return error === 'network' || error === 'invalidResponse'
+  return error === 'network' || error === 'timeout' || error === 'invalidResponse'
 }
 
 function mapHttpStatusToSendError(status: number): OutgoingMessageError {
@@ -70,41 +88,27 @@ function mapHttpStatusToSendError(status: number): OutgoingMessageError {
   return 'unknown'
 }
 
-function isAbortedSendError(error: unknown): boolean {
-  return isAbortLike(error) || readApiError(error)?.kind === 'aborted'
-}
-
-function isAbortLike(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError') ||
-    (isRecord(error) && error.name === 'AbortError')
-  )
-}
-
-function readApiError(error: unknown): ApiError | null {
-  if (!isRecord(error) || typeof error.kind !== 'string') {
-    return null
+function isUncertainHttpStatus(status: number): boolean {
+  if (status === 408 || status >= 500) {
+    return true
   }
 
-  switch (error.kind) {
-    case 'invalidInput':
-    case 'aborted':
-    case 'network':
-    case 'invalidResponse':
-    case 'clientUnavailable':
-    case 'unknown':
-      return { kind: error.kind }
-    case 'http':
-      if (typeof error.status === 'number' && Number.isInteger(error.status)) {
-        return { kind: 'http', status: error.status }
-      }
-      return { kind: 'unknown' }
-    default:
-      return { kind: 'unknown' }
+  // Other 4xx responses establish that the provider rejected the send.
+  if (status >= 400 && status < 500) {
+    return false
   }
+
+  return true
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+function isAbortedSendError(error: unknown, apiError: ApiError): boolean {
+  if (apiError.kind === 'timeout') {
+    return false
+  }
+
+  return isAbortError(error) || apiError.kind === 'aborted'
+}
+
+function readSendApiError(error: unknown): ApiError {
+  return normalizeApiError(error)
 }

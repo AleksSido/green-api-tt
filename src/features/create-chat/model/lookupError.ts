@@ -1,4 +1,4 @@
-import type { ApiError } from '@/shared/api/types'
+import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
 
 export type LookupErrorCode =
   | 'invalidInput'
@@ -6,6 +6,7 @@ export type LookupErrorCode =
   | 'rateLimited'
   | 'serviceUnavailable'
   | 'network'
+  | 'timeout'
   | 'invalidResponse'
   | 'clientUnavailable'
   | 'unknown'
@@ -16,6 +17,7 @@ const LOOKUP_ERROR_MESSAGES: Record<LookupErrorCode, string> = {
   rateLimited: 'Слишком много запросов. Повторите попытку позже.',
   serviceUnavailable: 'Сервис GREEN-API временно недоступен.',
   network: 'Не удалось выполнить сетевой запрос. Повторите попытку.',
+  timeout: 'Время ожидания ответа истекло. Повторите попытку.',
   invalidResponse: 'Получен некорректный ответ сервера.',
   clientUnavailable: 'Сессия недоступна. Подключитесь снова.',
   unknown: 'Не удалось проверить номер. Повторите попытку.',
@@ -25,9 +27,13 @@ export const ACCOUNT_NOT_FOUND_MESSAGE =
   'Не удалось найти пользователя. Проверьте номер. Возможно, поиск ограничен настройками приватности.'
 
 export function mapApiErrorToLookupError(error: unknown): LookupErrorCode | null {
-  const apiError = readApiError(error)
+  if (error == null) {
+    return null
+  }
 
-  if (!apiError || apiError.kind === 'aborted') {
+  const apiError = normalizeApiError(error)
+
+  if (apiError.kind === 'aborted' || (isAbortError(error) && apiError.kind !== 'timeout')) {
     return null
   }
 
@@ -36,6 +42,8 @@ export function mapApiErrorToLookupError(error: unknown): LookupErrorCode | null
       return 'invalidInput'
     case 'network':
       return 'network'
+    case 'timeout':
+      return 'timeout'
     case 'invalidResponse':
       return 'invalidResponse'
     case 'clientUnavailable':
@@ -67,31 +75,4 @@ function mapHttpStatusToLookupError(status: number): LookupErrorCode {
   }
 
   return 'unknown'
-}
-
-function readApiError(error: unknown): ApiError | null {
-  if (!isRecord(error) || typeof error.kind !== 'string') {
-    return null
-  }
-
-  switch (error.kind) {
-    case 'invalidInput':
-    case 'aborted':
-    case 'network':
-    case 'invalidResponse':
-    case 'clientUnavailable':
-    case 'unknown':
-      return { kind: error.kind }
-    case 'http':
-      if (typeof error.status === 'number' && Number.isInteger(error.status)) {
-        return { kind: 'http', status: error.status }
-      }
-      return { kind: 'unknown' }
-    default:
-      return { kind: 'unknown' }
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

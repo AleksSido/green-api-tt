@@ -3,6 +3,7 @@ import {
   isBlankMessage,
   MAX_MESSAGE_CHARACTERS,
 } from '@/shared/lib/messageText'
+import { isAbortError } from './apiError'
 import { normalizeIncomingNotification } from './notification'
 import type {
   ApiError,
@@ -18,6 +19,14 @@ import type {
 
 const GREEN_API_ORIGIN = 'https://api.green-api.com'
 const RECEIVE_TIMEOUT_SECONDS = 20
+
+const REQUEST_TIMEOUT_MS = {
+  getStateInstance: 15_000,
+  checkAccount: 15_000,
+  sendMessage: 20_000,
+  receiveNotification: 35_000,
+  deleteNotification: 15_000,
+} as const
 
 export type GreenApiClient = {
   getStateInstance: (signal?: AbortSignal) => Promise<InstanceStateResponse>
@@ -238,9 +247,15 @@ async function requestText(request: JsonRequest): Promise<string> {
     url = `${url}?receiveTimeout=${request.query.receiveTimeout}`
   }
 
+  if (signal?.aborted) {
+    throw { kind: 'aborted' } satisfies ApiError
+  }
+
+  const deadline = startRequestDeadline(REQUEST_TIMEOUT_MS[methodName], signal)
+
   const init: RequestInit = {
     method,
-    signal,
+    signal: deadline.signal,
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
@@ -252,22 +267,105 @@ async function requestText(request: JsonRequest): Promise<string> {
     init.body = JSON.stringify(request.jsonBody)
   }
 
-  let response: Response
-
   try {
-    response = await fetch(url, init)
-  } catch (error) {
-    throw toApiError(error, signal)
+    let response: Response
+
+    try {
+      response = await fetch(url, init)
+    } catch (error) {
+      throw toTransportApiError(error, deadline)
+    }
+
+    if (!response.ok) {
+      await discardResponseBody(response, deadline)
+      throwIfDeadlineSettled(deadline)
+      throw { kind: 'http', status: response.status } satisfies ApiError
+    }
+
+    try {
+      return await response.text()
+    } catch (error) {
+      throw toTransportApiError(error, deadline)
+    }
+  } finally {
+    deadline.cleanup()
+  }
+}
+
+type RequestDeadline = {
+  signal: AbortSignal
+  timedOut: () => boolean
+  callerAborted: () => boolean
+  cleanup: () => void
+}
+
+function startRequestDeadline(timeoutMs: number, callerSignal?: AbortSignal): RequestDeadline {
+  const controller = new AbortController()
+  let cause: 'timeout' | 'caller' | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const abortWithCause = (nextCause: 'timeout' | 'caller') => {
+    if (cause === null) {
+      cause = nextCause
+    }
+
+    if (!controller.signal.aborted) {
+      controller.abort()
+    }
   }
 
-  if (!response.ok) {
-    throw { kind: 'http', status: response.status } satisfies ApiError
+  const onCallerAbort = () => {
+    abortWithCause('caller')
   }
 
+  if (callerSignal) {
+    callerSignal.addEventListener('abort', onCallerAbort)
+    if (callerSignal.aborted) {
+      onCallerAbort()
+    }
+  }
+
+  timer = setTimeout(() => {
+    abortWithCause('timeout')
+  }, timeoutMs)
+
+  return {
+    signal: controller.signal,
+    timedOut: () => cause === 'timeout',
+    callerAborted: () => cause === 'caller' || Boolean(callerSignal?.aborted),
+    cleanup: () => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+
+      callerSignal?.removeEventListener('abort', onCallerAbort)
+    },
+  }
+}
+
+async function discardResponseBody(response: Response, deadline: RequestDeadline): Promise<void> {
   try {
-    return await response.text()
+    if (response.body) {
+      await response.body.cancel()
+      return
+    }
+
+    await response.text()
   } catch (error) {
-    throw toApiError(error, signal)
+    if (deadline.timedOut() || deadline.callerAborted() || isAbortError(error)) {
+      throw toTransportApiError(error, deadline)
+    }
+  }
+}
+
+function throwIfDeadlineSettled(deadline: RequestDeadline): void {
+  if (deadline.timedOut()) {
+    throw { kind: 'timeout' } satisfies ApiError
+  }
+
+  if (deadline.callerAborted()) {
+    throw { kind: 'aborted' } satisfies ApiError
   }
 }
 
@@ -404,15 +502,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError')
-  )
-}
+function toTransportApiError(error: unknown, deadline: RequestDeadline): ApiError {
+  if (deadline.timedOut()) {
+    return { kind: 'timeout' }
+  }
 
-function toApiError(error: unknown, signal?: AbortSignal): ApiError {
-  if (signal?.aborted || isAbortError(error)) {
+  if (deadline.callerAborted() || isAbortError(error)) {
     return { kind: 'aborted' }
   }
 

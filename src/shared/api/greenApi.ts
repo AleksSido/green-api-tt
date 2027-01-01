@@ -1,5 +1,6 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react'
 import type { BaseQueryApi } from '@reduxjs/toolkit/query'
+import { sanitizeApiError } from './apiError'
 import type { ClientManager } from './clientManager'
 import type { GreenApiClient } from './greenApiClient'
 import type {
@@ -81,40 +82,6 @@ function isClientManager(value: unknown): value is ClientManager {
     typeof value.initialize === 'function' &&
     typeof value.getClient === 'function' &&
     typeof value.clear === 'function'
-  )
-}
-
-function sanitizeApiError(error: unknown, signal: AbortSignal): ApiError {
-  if (signal.aborted || isAbortError(error)) {
-    return { kind: 'aborted' }
-  }
-
-  if (!isRecord(error) || typeof error.kind !== 'string') {
-    return { kind: 'unknown' }
-  }
-
-  switch (error.kind) {
-    case 'invalidInput':
-    case 'aborted':
-    case 'network':
-    case 'invalidResponse':
-    case 'clientUnavailable':
-    case 'unknown':
-      return { kind: error.kind }
-    case 'http':
-      if (typeof error.status === 'number' && Number.isInteger(error.status)) {
-        return { kind: 'http', status: error.status }
-      }
-      return { kind: 'unknown' }
-    default:
-      return { kind: 'unknown' }
-  }
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError')
   )
 }
 

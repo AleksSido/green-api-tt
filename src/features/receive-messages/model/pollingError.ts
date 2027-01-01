@@ -1,4 +1,4 @@
-import type { ApiError } from '@/shared/api/types'
+import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
 
 export type PollingFailureKind = 'aborted' | 'auth' | 'configuration' | 'transient' | 'unavailable'
 
@@ -17,15 +17,25 @@ export const POLLING_CONFIGURATION_MESSAGE =
 export const POLLING_UNAVAILABLE_MESSAGE = 'Сессия недоступна. Подключитесь снова.'
 
 export function classifyPollingFailure(error: unknown): PollingFailureKind {
-  const apiError = readApiError(error)
+  if (error == null) {
+    return 'transient'
+  }
 
-  if (!apiError || apiError.kind === 'unknown') {
+  const apiError = normalizeApiError(error)
+
+  if (apiError.kind === 'timeout') {
+    return 'transient'
+  }
+
+  if (apiError.kind === 'aborted' || isAbortError(error)) {
+    return 'aborted'
+  }
+
+  if (apiError.kind === 'unknown') {
     return 'transient'
   }
 
   switch (apiError.kind) {
-    case 'aborted':
-      return 'aborted'
     case 'clientUnavailable':
       return 'unavailable'
     case 'invalidInput':
@@ -66,31 +76,4 @@ function classifyHttpFailure(status: number): PollingFailureKind {
   }
 
   return 'transient'
-}
-
-function readApiError(error: unknown): ApiError | null {
-  if (!isRecord(error) || typeof error.kind !== 'string') {
-    return null
-  }
-
-  switch (error.kind) {
-    case 'invalidInput':
-    case 'aborted':
-    case 'network':
-    case 'invalidResponse':
-    case 'clientUnavailable':
-    case 'unknown':
-      return { kind: error.kind }
-    case 'http':
-      if (typeof error.status === 'number' && Number.isInteger(error.status)) {
-        return { kind: 'http', status: error.status }
-      }
-      return { kind: 'unknown' }
-    default:
-      return { kind: 'unknown' }
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

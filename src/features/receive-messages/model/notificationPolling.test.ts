@@ -604,4 +604,264 @@ describe('runNotificationPollingLoop', () => {
       }
     },
   )
+
+  it('backs off after a receive timeout and then recovers', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    let deleteCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return pendingUntilAbort(call.signal)
+        }
+        if (receiveCalls === 2) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 91,
+              idMessage: 'timeout-recover-1',
+              text: 'после таймаута',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls === 1, 'receive did not start')
+      await vi.advanceTimersByTimeAsync(34_999)
+      expect(receiveCalls).toBe(1)
+      expect(deleteCalls).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(1)
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'retrying'),
+        'receive timeout did not back off',
+      )
+      expect(deleteCalls).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleteCalls === 1, 'recovered receive was not acknowledged')
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+      expect(store.getState().chat.conversations[0]?.messages[0]?.text).toBe('после таймаута')
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('does not delete after a normal idle receive', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let receiveCalls = 0
+    let deleteCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        unexpectedFetch(call)
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls >= 1, 'idle receive did not start')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.minIdleGapMs)
+      await waitFor(() => receiveCalls >= 2, 'idle polling did not continue')
+      expect(deleteCalls).toBe(0)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('retries a timed-out DELETE for the same receipt without duplicating the message', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    let deleteCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 101,
+              idMessage: 'delete-timeout-1',
+              text: 'повтор после DELETE',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        deleted.push(readReceiptId(call.url) ?? '')
+        if (deleteCalls === 1) {
+          return pendingUntilAbort(call.signal)
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store)
+    try {
+      await waitFor(() => deleteCalls === 1, 'DELETE did not start')
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(deleteCalls).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleteCalls === 2, 'timed-out DELETE was not retried')
+      expect(deleted).toEqual(['101', '101'])
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('reconciles a false DELETE after a timed-out acknowledgement', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 111,
+              idMessage: 'false-timeout-1',
+              text: 'сверка после таймаута',
+              chatType: 'user',
+            }),
+          )
+        }
+        if (receiveCalls === 2) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 112,
+              idMessage: 'false-timeout-1',
+              text: 'сверка после таймаута',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        const receiptId = readReceiptId(call.url) ?? ''
+        deleted.push(receiptId)
+        if (receiptId === '111' && deleted.filter((id) => id === '111').length === 1) {
+          return pendingUntilAbort(call.signal)
+        }
+        if (receiptId === '111') {
+          return jsonResponse({ result: false })
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop } = startPollingLoop(store)
+    try {
+      await waitFor(() => deleted.includes('111'), 'first DELETE did not start')
+      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(
+        () => deleted.filter((id) => id === '111').length === 2,
+        'timed-out DELETE was not retried',
+      )
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.reconcileDelayMs)
+      await waitFor(() => deleted.includes('112'), 'false result did not reconcile')
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('cancels during timeout recovery without applying a later result', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return pendingUntilAbort(call.signal)
+      }
+      if (methodName === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      unexpectedFetch(call)
+    })
+
+    const firstAttempt = store.getState().session.attemptId
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls === 1, 'receive did not start')
+      await vi.advanceTimersByTimeAsync(35_000)
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'retrying'),
+        'receive timeout did not enter recovery',
+      )
+
+      store.dispatch(disconnect())
+      controller.abort()
+      await loop
+
+      const receiveAfterAbort = receiveCalls
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.maxBackoffMs)
+      expect(receiveCalls).toBe(receiveAfterAbort)
+
+      await connectSession(store)
+      expect(store.getState().session.attemptId).not.toBe(firstAttempt)
+      expect(store.getState().chat.conversations).toHaveLength(0)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
 })
