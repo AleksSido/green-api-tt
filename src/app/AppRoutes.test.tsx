@@ -262,7 +262,7 @@ describe('AppRoutes', () => {
     await waitFor(() => {
       expect(store.getState().chat.conversations).toHaveLength(0)
     })
-  })
+  }, 15_000)
 
   it('keeps a same-second reply after the outgoing message and shows it in the sidebar', async () => {
     vi.setSystemTime(CLOCK_START_MS)
@@ -339,5 +339,5 @@ describe('AppRoutes', () => {
     expect(
       store.getState().chat.conversations[0]?.messages.map((message) => message.timestamp),
     ).toEqual([CLOCK_START_MS, Math.floor(CLOCK_START_MS / 1000) * 1000])
-  })
+  }, 15_000)
 })

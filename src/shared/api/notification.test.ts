@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { incomingTextBody } from '@/test/fixtures'
-import { classifyIncomingNotification, normalizeIncomingNotification } from './notification'
+import {
+  normalizeIncomingNotification,
+  resolveNormalizedNotification,
+  type NotificationClassifyContext,
+} from './notification'
 
 const unknownChat = { isKnownChatId: () => false }
+
+function classifyIncomingNotification(body: unknown, context: NotificationClassifyContext) {
+  return resolveNormalizedNotification(normalizeIncomingNotification(body), context)
+}
 
 describe('incoming notification mapping', () => {
   it('preserves text literally and drops unrelated payload fields', () => {

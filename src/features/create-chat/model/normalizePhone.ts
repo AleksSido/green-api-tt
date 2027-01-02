@@ -1,3 +1,5 @@
+import { isCanonicalPhoneNumber } from '@/shared/lib/phoneNumber'
+
 export type PhoneNormalizationResult =
   { ok: true; phoneNumber: string } | { ok: false; error: string }
 
@@ -22,7 +24,7 @@ export function normalizePhoneNumber(rawValue: string): PhoneNormalizationResult
   // Keep only documented separators. Letters and other punctuation stay and fail the digit check.
   const digits = unsigned.replace(/[\s()-]/g, '')
 
-  if (digits === '' || !/^\d+$/.test(digits) || !/^[1-9]\d{0,14}$/.test(digits)) {
+  if (!isCanonicalPhoneNumber(digits)) {
     return { ok: false, error: INVALID_PHONE_ERROR }
   }
 

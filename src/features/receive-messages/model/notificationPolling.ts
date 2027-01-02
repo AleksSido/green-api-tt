@@ -8,6 +8,7 @@ import { incomingTextReceived } from '@/entities/chat/model/chatSlice'
 import { isSafeReceiptId } from '@/shared/api/greenApiClient'
 import { resolveNormalizedNotification } from '@/shared/api/notification'
 import {
+  classifyPollingFailure,
   mapPausedFailureMessage,
   mapPollingFailureMessage,
   POLLING_MALFORMED_MESSAGE,
@@ -20,6 +21,8 @@ import {
   deleteNotificationOnce,
   receiveNotificationOnce,
   releaseRequestHolder,
+  type DeleteOutcome,
+  type ReceiveOutcome,
   type RequestHolder,
 } from './pollingRequests'
 
@@ -90,16 +93,33 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
 
     while (isCurrentRun()) {
       if (pendingReceiptId !== null) {
-        const deleteOutcome = await deleteNotificationOnce({
-          dispatch: options.dispatch,
-          receiptId: pendingReceiptId,
-          signal: options.signal,
-          isCurrentRun,
-          requestHolder,
-        })
+        let deleteOutcome: DeleteOutcome
+        try {
+          deleteOutcome = await deleteNotificationOnce({
+            dispatch: options.dispatch,
+            receiptId: pendingReceiptId,
+            signal: options.signal,
+            isCurrentRun,
+            requestHolder,
+          })
+        } catch (error) {
+          if (!isCurrentRun()) {
+            return
+          }
 
-        if (!isCurrentRun() || deleteOutcome === 'aborted') {
+          // An unexpected abort while the run is still current is a transient failure.
+          deleteOutcome =
+            classifyPollingFailure(error) === 'aborted'
+              ? { kind: 'transient' }
+              : mapThrownDeleteFailure(error)
+        }
+
+        if (!isCurrentRun()) {
           return
+        }
+
+        if (deleteOutcome === 'aborted') {
+          deleteOutcome = { kind: 'transient' }
         }
 
         if (deleteOutcome === 'deleted') {
@@ -152,14 +172,30 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
       }
 
       const receiveStartedAt = Date.now()
-      const receiveResult = await receiveNotificationOnce({
-        dispatch: options.dispatch,
-        signal: options.signal,
-        requestHolder,
-      })
+      let receiveResult: ReceiveOutcome
+      try {
+        receiveResult = await receiveNotificationOnce({
+          dispatch: options.dispatch,
+          signal: options.signal,
+          requestHolder,
+        })
+      } catch (error) {
+        if (!isCurrentRun()) {
+          return
+        }
 
-      if (!isCurrentRun() || receiveResult.kind === 'aborted') {
+        receiveResult =
+          classifyPollingFailure(error) === 'aborted'
+            ? { kind: 'failed', failureKind: 'transient' }
+            : { kind: 'failed', failureKind: classifyPollingFailure(error) }
+      }
+
+      if (!isCurrentRun()) {
         return
+      }
+
+      if (receiveResult.kind === 'aborted') {
+        receiveResult = { kind: 'failed', failureKind: 'transient' }
       }
 
       if (receiveResult.kind === 'failed') {
@@ -298,8 +334,8 @@ export async function runNotificationPollingLoop(options: PollingLoopOptions): P
       observe({ kind: 'progress' })
       pendingReceiptId = receiptId
     }
-  } catch (error) {
-    if (!isCurrentRun() || classifyLoopAbort(error)) {
+  } catch {
+    if (!isCurrentRun()) {
       return
     }
 
@@ -388,6 +424,16 @@ function createAbortError(): DOMException {
   return new DOMException('Aborted', 'AbortError')
 }
 
-function classifyLoopAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError'
+function mapThrownDeleteFailure(error: unknown): DeleteOutcome {
+  const failureKind = classifyPollingFailure(error)
+  if (
+    failureKind === 'auth' ||
+    failureKind === 'configuration' ||
+    failureKind === 'unavailable' ||
+    failureKind === 'transient'
+  ) {
+    return { kind: failureKind }
+  }
+
+  return { kind: 'transient' }
 }

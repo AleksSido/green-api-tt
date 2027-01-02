@@ -1,4 +1,6 @@
+import { isRecord } from '@/shared/lib/isRecord'
 import { isBlankMessage } from '@/shared/lib/messageText'
+import { isCanonicalPhoneNumber } from '@/shared/lib/phoneNumber'
 
 export type IncomingTextNotification = {
   chatId: string
@@ -156,13 +158,6 @@ export function resolveNormalizedNotification(
   }
 
   return { kind: 'incomingText', message: notification.message }
-}
-
-export function classifyIncomingNotification(
-  body: unknown,
-  context: NotificationClassifyContext,
-): ClassifiedNotification {
-  return resolveNormalizedNotification(normalizeIncomingNotification(body), context)
 }
 
 export function isNormalizedNotification(value: unknown): value is NormalizedNotification {
@@ -331,10 +326,6 @@ function isUnixSeconds(value: unknown): value is number {
   )
 }
 
-function isCanonicalPhoneNumber(phoneNumber: string): boolean {
-  return /^[1-9]\d{0,14}$/.test(phoneNumber)
-}
-
 function isIncomingTextNotification(value: unknown): value is IncomingTextNotification {
   if (!isRecord(value)) {
     return false
@@ -374,8 +365,4 @@ function isIgnoredNotificationReason(value: unknown): value is IgnoredNotificati
     value === 'status' ||
     value === 'instanceEvent'
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

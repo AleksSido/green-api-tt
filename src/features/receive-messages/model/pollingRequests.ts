@@ -2,6 +2,7 @@ import type { AppDispatch } from '@/app/store/store'
 import { greenApi } from '@/shared/api/greenApi'
 import { isSafeReceiptId } from '@/shared/api/greenApiClient'
 import { isNormalizedNotification } from '@/shared/api/notification'
+import { isRecord } from '@/shared/lib/isRecord'
 import type { ReceiveNotificationResponse } from '@/shared/api/types'
 import { classifyPollingFailure, type PollingFailureKind } from './pollingError'
 
@@ -195,8 +196,4 @@ function isReceiveData(value: unknown): value is ReceiveNotificationResponse {
 
 function isDeleteData(value: unknown): value is { result: boolean } {
   return isRecord(value) && typeof value.result === 'boolean'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

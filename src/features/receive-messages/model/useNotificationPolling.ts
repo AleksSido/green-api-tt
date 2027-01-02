@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from 'react-redux'
-import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
+import { useAppDispatch, useAppSelector, useAppStore } from '@/app/store/hooks'
 import type { AppStore } from '@/app/store/store'
 import { selectIsConnected, selectSessionAttemptId } from '@/features/connection/model/sessionSlice'
 import { isSafeReceiptId } from '@/shared/api/greenApiClient'
@@ -12,6 +11,8 @@ import {
   POLLING_RETRYING_MESSAGE,
   type PollingUiStatus,
 } from './pollingError'
+
+const MIN_CONFIRMED_SKIP_OBSERVATIONS = 2
 
 type RecoveryCandidate = {
   attemptId: string
@@ -32,7 +33,7 @@ type PendingConfirmedSkip = {
 
 export function useNotificationPolling() {
   const dispatch = useAppDispatch()
-  const store = useStore() as AppStore
+  const store = useAppStore()
   const isConnected = useAppSelector(selectIsConnected)
   const attemptId = useAppSelector(selectSessionAttemptId)
   const sessionIdentity = isConnected && attemptId ? attemptId : null
@@ -260,7 +261,7 @@ function resolvePollingStatus(
     return status
   }
 
-  const canSkip = Boolean(candidate && candidate.observations >= 2)
+  const canSkip = Boolean(candidate && hasMinimumSkipObservations(candidate))
   return {
     kind: 'recoverable',
     canSkip,
@@ -301,9 +302,13 @@ function isEligibleRecoveryCandidate(
   return Boolean(
     candidate &&
     candidate.attemptId === attemptId &&
-    candidate.observations >= 2 &&
+    hasMinimumSkipObservations(candidate) &&
     isSafeReceiptId(candidate.receiptId),
   )
+}
+
+function hasMinimumSkipObservations(candidate: RecoveryCandidate): boolean {
+  return candidate.observations >= MIN_CONFIRMED_SKIP_OBSERVATIONS
 }
 
 function matchesActiveConfirmation(

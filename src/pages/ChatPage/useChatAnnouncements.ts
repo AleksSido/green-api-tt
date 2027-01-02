@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useStore } from 'react-redux'
-import { useAppSelector } from '@/app/store/hooks'
+import { useAppSelector, useAppStore } from '@/app/store/hooks'
 import type { AppStore } from '@/app/store/store'
 import { selectSessionAttemptId } from '@/features/connection/model/sessionSlice'
 import {
@@ -28,7 +27,7 @@ type ChatAnnouncementSession = {
 }
 
 export function useChatAnnouncements(selectedChatId: string | undefined) {
-  const store = useStore() as AppStore
+  const store = useAppStore()
   const attemptId = useAppSelector(selectSessionAttemptId)
   const [politeAnnouncement, setPoliteAnnouncement] = useState('')
   const [urgentAnnouncement, setUrgentAnnouncement] = useState('')

@@ -1,3 +1,4 @@
+import { isRecord } from '@/shared/lib/isRecord'
 import type { ApiError } from './types'
 
 const API_ERROR_KINDS = [
@@ -66,14 +67,10 @@ export function isAbortError(error: unknown): boolean {
   return isRecord(error) && error.name === 'AbortError'
 }
 
-export function isHttpStatus(value: unknown): value is number {
+function isHttpStatus(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value)
 }
 
 function isApiErrorKindWithoutHttp(value: string): value is ApiErrorKindWithoutHttp {
   return (API_ERROR_KINDS as readonly string[]).includes(value)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

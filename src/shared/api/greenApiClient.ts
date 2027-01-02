@@ -1,8 +1,10 @@
+import { isRecord } from '@/shared/lib/isRecord'
 import {
   countMessageCharacters,
   isBlankMessage,
   MAX_MESSAGE_CHARACTERS,
 } from '@/shared/lib/messageText'
+import { isCanonicalPhoneNumber } from '@/shared/lib/phoneNumber'
 import { isAbortError } from './apiError'
 import { normalizeIncomingNotification } from './notification'
 import type {
@@ -135,7 +137,6 @@ async function receiveNotification(
     method: 'GET',
     signal,
     query: { receiveTimeout: String(RECEIVE_TIMEOUT_SECONDS) },
-    allowEmptyBody: true,
   })
 
   // Empty body and JSON null mean the long poll timed out with an empty queue.
@@ -204,7 +205,6 @@ type JsonRequest =
       method: 'GET'
       signal?: AbortSignal
       query: { receiveTimeout: string }
-      allowEmptyBody: true
     }
   | {
       idInstance: string
@@ -477,10 +477,6 @@ function readUsefulUsername(value: unknown): string | undefined {
   return value
 }
 
-function isCanonicalPhoneNumber(phoneNumber: string): boolean {
-  return /^[1-9]\d{0,14}$/.test(phoneNumber)
-}
-
 function isValidInstanceId(idInstance: string): boolean {
   return /^\d+$/.test(idInstance)
 }
@@ -499,10 +495,6 @@ function isInstanceState(value: unknown): value is InstanceState {
     value === 'starting' ||
     value === 'pendingPassword'
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function toTransportApiError(error: unknown, deadline: RequestDeadline): ApiError {

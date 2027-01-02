@@ -23,7 +23,7 @@ export function connect(credentials: Credentials): AppThunk<Promise<void>> {
       return
     }
 
-    const attemptId = createAttemptId()
+    const attemptId = nanoid()
     dispatch(connectionStarted(attemptId))
 
     try {
@@ -158,8 +158,4 @@ function abortRunningRequests(dispatch: AppDispatch) {
 
 function isCurrentAttempt(getState: () => RootState, attemptId: string): boolean {
   return getState().session.attemptId === attemptId
-}
-
-function createAttemptId(): string {
-  return nanoid()
 }

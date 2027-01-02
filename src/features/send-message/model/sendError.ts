@@ -37,15 +37,7 @@ export function resolveSettledSendFailure(error: unknown): SettledSendFailure {
   }
 }
 
-export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | null {
-  if (error == null) {
-    return null
-  }
-
-  return mapNormalizedSendError(normalizeApiError(error))
-}
-
-export function isUncertainSendError(error: OutgoingMessageError): boolean {
+function isUncertainSendError(error: OutgoingMessageError): boolean {
   return error === 'network' || error === 'timeout' || error === 'invalidResponse'
 }
 
