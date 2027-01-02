@@ -12,7 +12,7 @@ import {
 } from '@/entities/chat/model/chatSlice'
 import { sessionReset } from '@/shared/session/sessionReset'
 import { createTestStore } from '@/test/store'
-import { CHAT_A, CHAT_B, PHONE_A } from '@/test/fixtures'
+import { CHAT_A, CHAT_B, PHONE_A, PHONE_B } from '@/test/fixtures'
 import {
   selectExistingConversationByPhone,
   selectOrCreateConversation,
@@ -258,6 +258,51 @@ describe('selectOrCreateConversation', () => {
     expect(conversationB?.messages.map((message) => message.id)).toEqual(['msg-b'])
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([])
     expect(store.dispatch(selectExistingConversationByPhone(PHONE_A))).toBe('local-b')
+  })
+
+  it('keeps the original phone mapping when another phone resolves to the same provider chat', () => {
+    const { store } = createTestStore()
+
+    store.dispatch(
+      conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A, username: 'Анна Тестовая' }),
+    )
+    const original = selectConversationByChatId(store.getState(), CHAT_A)
+    if (!original) {
+      throw new Error('Expected the original conversation')
+    }
+
+    store.dispatch(draftChanged({ conversationId: original.id, draft: 'черновик A' }))
+    store.dispatch(
+      incomingTextReceived({
+        chatId: CHAT_A,
+        conversationId: original.id,
+        messageId: 'msg-a',
+        providerMessageId: 'in-a',
+        timestamp: 10_000,
+        text: 'история A',
+        phoneNumber: PHONE_A,
+      }),
+    )
+
+    const resolution = store.dispatch(
+      selectOrCreateConversation({
+        chatId: CHAT_A,
+        phoneNumber: PHONE_B,
+        username: 'Контакт B',
+      }),
+    )
+
+    const conversation = selectConversationByChatId(store.getState(), CHAT_A)
+    expect(resolution).toEqual({ kind: 'resolved', conversationId: original.id })
+    expect(store.getState().chat.conversations).toHaveLength(1)
+    expect(conversation?.id).toBe(original.id)
+    expect(conversation?.phoneNumber).toBe(PHONE_A)
+    expect(conversation?.username).toBe('Анна Тестовая')
+    expect(conversation?.draft).toBe('черновик A')
+    expect(conversation?.messages.map((message) => message.id)).toEqual(['msg-a'])
+    expect(store.dispatch(selectExistingConversationByPhone(PHONE_A))).toBe(original.id)
+    expect(store.dispatch(selectExistingConversationByPhone(PHONE_B))).toBeNull()
+    expect(selectConversationsByPhoneNumber(store.getState(), PHONE_B)).toEqual([])
   })
 
   it('clears conflict information when the session is reset', () => {

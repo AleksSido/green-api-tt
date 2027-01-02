@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { NavLink } from 'react-router'
 import { useAppSelector } from '@/app/store/hooks'
 import { formatLocalPreviewTime } from '@/shared/lib/dateTime'
@@ -12,7 +13,10 @@ type ChatListItemProps = {
   creationNumber: number
 }
 
-export function ChatListItem({ conversation, creationNumber }: ChatListItemProps) {
+export const ChatListItem = memo(function ChatListItem({
+  conversation,
+  creationNumber,
+}: ChatListItemProps) {
   const title = getConversationTitle(conversation, creationNumber)
   const preview = useAppSelector((state) => selectConversationPreviewById(state, conversation.id))
 
@@ -38,4 +42,4 @@ export function ChatListItem({ conversation, creationNumber }: ChatListItemProps
       </NavLink>
     </li>
   )
-}
+})

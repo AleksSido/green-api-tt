@@ -1,5 +1,6 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react'
 import type { BaseQueryApi } from '@reduxjs/toolkit/query'
+import { isRecord } from '@/shared/lib/isRecord'
 import { sanitizeApiError } from './apiError'
 import type { ClientManager } from './clientManager'
 import type { GreenApiClient } from './greenApiClient'
@@ -83,8 +84,4 @@ function isClientManager(value: unknown): value is ClientManager {
     typeof value.getClient === 'function' &&
     typeof value.clear === 'function'
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

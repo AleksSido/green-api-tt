@@ -595,4 +595,113 @@ describe('NewChatDialog', () => {
     expect(store.getState().chat.conversations[0]?.phoneNumber).toBe(PHONE_A)
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([])
   })
+
+  it('ignores a late lookup result after the dialog is cancelled', async () => {
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    const lookup = deferred<Response>()
+    let lookupSignal: AbortSignal | undefined
+    const calls = installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        return pendingUntilAbort(call.signal)
+      }
+      if (methodName === 'checkAccount') {
+        lookupSignal = call.signal
+        return abortableResponse(call.signal, lookup.promise)
+      }
+      unexpectedFetch(call)
+    })
+
+    const { user } = renderApp({ store, initialEntries: ['/chat'] })
+    expect(await screen.findByRole('heading', { name: 'Чаты' })).toBeInTheDocument()
+
+    const newChatButton = screen.getAllByRole('button', { name: 'Новый чат' })[0]!
+    await user.click(newChatButton)
+    await user.type(screen.getByLabelText('Номер телефона'), `+${PHONE_A}`)
+    await user.click(screen.getByRole('button', { name: 'Создать чат' }))
+    await waitFor(() => {
+      expect(countCheckAccountCalls(calls)).toBe(1)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(screen.queryByRole('heading', { name: 'Новый чат' })).not.toBeInTheDocument()
+    expect(lookupSignal?.aborted).toBe(true)
+    expect(newChatButton).toHaveFocus()
+
+    lookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Чаты' })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('heading', { name: 'Анна Тестовая' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Не удалось проверить номер. Повторите попытку.'),
+    ).not.toBeInTheDocument()
+    expect(store.getState().chat.conversations).toHaveLength(0)
+
+    await user.click(newChatButton)
+    await user.type(screen.getByLabelText('Номер телефона'), `+${PHONE_A}`)
+    await user.click(screen.getByRole('button', { name: 'Создать чат' }))
+    expect(await screen.findByRole('heading', { name: 'Анна Тестовая' })).toBeInTheDocument()
+    expect(countCheckAccountCalls(calls)).toBe(2)
+  })
+
+  it('ignores a late lookup result after disconnect and reconnect', async () => {
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    const lookup = deferred<Response>()
+    const calls = installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        return pendingUntilAbort(call.signal)
+      }
+      if (methodName === 'checkAccount') {
+        return abortableResponse(call.signal, lookup.promise)
+      }
+      unexpectedFetch(call)
+    })
+
+    const { user } = renderApp({ store, initialEntries: ['/chat'] })
+    expect(await screen.findByRole('heading', { name: 'Чаты' })).toBeInTheDocument()
+
+    submitPhoneLookup()
+    await waitFor(() => {
+      expect(countCheckAccountCalls(calls)).toBe(1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отключиться' }))
+    expect(await screen.findByRole('heading', { name: 'GREEN-API Chat' })).toBeInTheDocument()
+
+    lookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
+
+    const reconnectCalls = installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      if (methodName === 'receiveNotification') {
+        return pendingUntilAbort(call.signal)
+      }
+      if (methodName === 'checkAccount') {
+        return jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' })
+      }
+      unexpectedFetch(call)
+    })
+
+    await user.type(screen.getByLabelText('ID инстанса'), FAKE_CREDENTIALS.idInstance)
+    await user.type(screen.getByLabelText('API-токен'), FAKE_CREDENTIALS.apiTokenInstance)
+    await user.click(screen.getByRole('button', { name: 'Подключиться' }))
+    expect(await screen.findByRole('heading', { name: 'Чаты' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Анна Тестовая' })).not.toBeInTheDocument()
+    expect(store.getState().chat.conversations).toEqual([])
+
+    submitPhoneLookup()
+    expect(await screen.findByRole('heading', { name: 'Анна Тестовая' })).toBeInTheDocument()
+    expect(countCheckAccountCalls(reconnectCalls)).toBe(1)
+    expect(store.getState().chat.conversations).toHaveLength(1)
+  })
 })

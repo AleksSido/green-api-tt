@@ -4,6 +4,7 @@ import type { AppStore } from '@/app/store/store'
 import { conversationAdded } from '@/entities/chat/model/chatSlice'
 import {
   abortableResponse,
+  abortError,
   deferred,
   emptyResponse,
   installMockFetch,
@@ -1180,6 +1181,310 @@ describe('runNotificationPollingLoop', () => {
       expect(receiveCalls).toBe(0)
       await connectSession(store)
       expect(store.getState().chat.conversations).toHaveLength(0)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('retries an unexpected receive abort and then recovers without duplicating work', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    let deleteCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          throw abortError()
+        }
+        if (receiveCalls === 2) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 261,
+              idMessage: 'receive-abort-1',
+              text: 'после отмены receive',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        deleted.push(readReceiptId(call.url) ?? '')
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls === 1, 'aborted receive did not start')
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'retrying'),
+        'unexpected receive abort did not back off',
+      )
+      expect(deleteCalls).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleteCalls === 1, 'recovered receive was not acknowledged')
+      expect(deleted).toEqual(['261'])
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+      expect(store.getState().chat.conversations[0]?.messages[0]?.text).toBe('после отмены receive')
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('retries an unexpected DELETE abort for the same receipt before advancing', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    let deleteCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        if (receiveCalls === 1) {
+          return jsonResponse(
+            textNotification({
+              receiptId: 271,
+              idMessage: 'delete-abort-1',
+              text: 'повтор после DELETE abort',
+              chatType: 'user',
+            }),
+          )
+        }
+        return emptyResponse()
+      }
+      if (methodName === 'deleteNotification') {
+        deleteCalls += 1
+        deleted.push(readReceiptId(call.url) ?? '')
+        if (deleteCalls === 1) {
+          throw abortError()
+        }
+        return jsonResponse({ result: true })
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => deleteCalls === 1, 'DELETE did not abort')
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'retrying'),
+        'unexpected DELETE abort did not back off',
+      )
+      expect(receiveCalls).toBe(1)
+      expect(deleted).toEqual(['271'])
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleteCalls === 2, 'aborted DELETE was not retried')
+      expect(deleted).toEqual(['271', '271'])
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('pauses after repeated unexpected receive aborts and stays retryable', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let receiveCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        throw abortError()
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls === 1, 'first aborted receive did not start')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => receiveCalls === 2, 'second aborted receive did not start')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs * 2)
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'paused'),
+        'repeated receive aborts did not pause',
+      )
+      await loop
+
+      expect(receiveCalls).toBe(SHORT_POLLING_TIMINGS.maxConsecutiveFailures)
+      expect(statuses.at(-1)).toMatchObject({
+        kind: 'paused',
+        canRetry: true,
+        message: 'Получение сообщений приостановлено.',
+      })
+
+      const receiveAfterPause = receiveCalls
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.maxBackoffMs)
+      expect(receiveCalls).toBe(receiveAfterPause)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('pauses after repeated unexpected DELETE aborts without dropping the pending receipt', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    const deleted: string[] = []
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return jsonResponse(
+          textNotification({
+            receiptId: 281,
+            idMessage: 'delete-abort-pause-1',
+            text: 'ожидает подтверждения',
+            chatType: 'user',
+          }),
+        )
+      }
+      if (methodName === 'deleteNotification') {
+        deleted.push(readReceiptId(call.url) ?? '')
+        throw abortError()
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => deleted.length === 1, 'first aborted DELETE did not start')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs)
+      await waitFor(() => deleted.length === 2, 'second aborted DELETE did not start')
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.initialBackoffMs * 2)
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'paused'),
+        'repeated DELETE aborts did not pause',
+      )
+      await loop
+
+      expect(deleted).toEqual(['281', '281', '281'])
+      expect(receiveCalls).toBe(1)
+      expect(store.getState().chat.conversations[0]?.messages).toHaveLength(1)
+      expect(statuses.at(-1)).toMatchObject({
+        kind: 'paused',
+        canRetry: true,
+      })
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('stops after an unexpected abort when the session is replaced and ignores later work', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+    store.dispatch(conversationAdded({ chatId: CHAT_A, phoneNumber: PHONE_A }))
+
+    let receiveCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        throw abortError()
+      }
+      if (methodName === 'getStateInstance') {
+        return jsonResponse({ stateInstance: 'authorized' })
+      }
+      unexpectedFetch(call)
+    })
+
+    const firstAttempt = store.getState().session.attemptId
+    const { controller, loop, statuses } = startPollingLoop(store)
+    try {
+      await waitFor(() => receiveCalls === 1, 'aborted receive did not start')
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'retrying'),
+        'unexpected abort did not enter recovery',
+      )
+
+      store.dispatch(disconnect())
+      controller.abort()
+      await loop
+
+      const receiveAfterAbort = receiveCalls
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.maxBackoffMs)
+      expect(receiveCalls).toBe(receiveAfterAbort)
+
+      await connectSession(store)
+      expect(store.getState().session.attemptId).not.toBe(firstAttempt)
+      expect(store.getState().chat.conversations).toHaveLength(0)
+    } finally {
+      await stopPollingLoop(controller, loop)
+      store.dispatch(disconnect())
+    }
+  })
+
+  it('pauses on an unexpected AbortError in the outer loop while the session stays current', async () => {
+    vi.useFakeTimers()
+    const { store } = createTestStore()
+    activeStore = store
+    await connectSession(store)
+
+    let receiveCalls = 0
+    installMockFetch((call) => {
+      const methodName = readMethodName(call.url)
+      if (methodName === 'receiveNotification') {
+        receiveCalls += 1
+        return emptyResponse()
+      }
+      unexpectedFetch(call)
+    })
+
+    const { controller, loop, statuses } = startPollingLoop(store, {
+      onStatus: (status) => {
+        if (status.kind === 'ok') {
+          throw abortError()
+        }
+      },
+    })
+    try {
+      await waitFor(() => receiveCalls >= 1, 'idle receive did not start')
+      await waitFor(
+        () => statuses.some((status) => status.kind === 'paused'),
+        'outer AbortError did not pause the current run',
+      )
+      await loop
+      expect(statuses.at(-1)).toMatchObject({
+        kind: 'paused',
+        canRetry: true,
+        message: 'Получение сообщений приостановлено.',
+      })
+
+      const receiveAfterPause = receiveCalls
+      await vi.advanceTimersByTimeAsync(SHORT_POLLING_TIMINGS.maxBackoffMs)
+      expect(receiveCalls).toBe(receiveAfterPause)
     } finally {
       await stopPollingLoop(controller, loop)
       store.dispatch(disconnect())
