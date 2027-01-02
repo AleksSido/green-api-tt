@@ -1,7 +1,6 @@
 import { Message, MessageSeparator } from '@chatscope/chat-ui-kit-react'
 import type { ReactNode } from 'react'
-import { formatLocalDaySeparator } from '@/shared/lib/formatLocalDate'
-import { formatLocalTime } from '@/shared/lib/formatLocalTime'
+import { formatLocalDaySeparator, formatLocalTime } from '@/shared/lib/dateTime'
 import { getOutgoingStatusText } from '../model/messageStatus'
 import type { ChatMessage } from '../model/types'
 import styles from './ConversationMessages.module.css'

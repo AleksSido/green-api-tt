@@ -13,8 +13,8 @@ export function ConversationHeader({ conversation }: ConversationHeaderProps) {
 
   return (
     <header className={styles.header}>
-      <Link className={styles.back} to="/chat">
-        Назад
+      <Link className={styles.back} to="/chat" aria-label="Назад">
+        ←
       </Link>
       <ChatAvatar conversation={conversation} />
       <h1 className={styles.title}>{title}</h1>

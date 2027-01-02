@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router'
 import { useAppSelector } from '@/app/store/hooks'
-import { formatLocalPreviewTime } from '@/shared/lib/formatLocalDate'
+import { formatLocalPreviewTime } from '@/shared/lib/dateTime'
 import { selectConversationPreviewById } from '../model/chatSelectors'
 import { getConversationTitle } from '../model/conversationDisplay'
 import type { Conversation } from '../model/types'

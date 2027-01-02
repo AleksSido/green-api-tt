@@ -1,3 +1,37 @@
+const LOCALE = 'ru-RU'
+
+const timeFormatter = new Intl.DateTimeFormat(LOCALE, {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+const previewDateFormatter = new Intl.DateTimeFormat(LOCALE, {
+  day: '2-digit',
+  month: '2-digit',
+})
+
+const previewDateWithYearFormatter = new Intl.DateTimeFormat(LOCALE, {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
+const daySeparatorFormatter = new Intl.DateTimeFormat(LOCALE, {
+  day: 'numeric',
+  month: 'long',
+})
+
+const daySeparatorWithYearFormatter = new Intl.DateTimeFormat(LOCALE, {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
+export function formatLocalTime(timestamp: number): string {
+  return timeFormatter.format(timestamp)
+}
+
 export function formatLocalDaySeparator(timestamp: number, now = Date.now()): string {
   const event = new Date(timestamp)
   const reference = new Date(now)
@@ -10,16 +44,11 @@ export function formatLocalDaySeparator(timestamp: number, now = Date.now()): st
     return 'Вчера'
   }
 
-  const options: Intl.DateTimeFormatOptions = {
-    day: 'numeric',
-    month: 'long',
-  }
-
   if (event.getFullYear() !== reference.getFullYear()) {
-    options.year = 'numeric'
+    return daySeparatorWithYearFormatter.format(event)
   }
 
-  return event.toLocaleDateString('ru-RU', options)
+  return daySeparatorFormatter.format(event)
 }
 
 export function formatLocalPreviewTime(timestamp: number, now = Date.now()): string {
@@ -27,23 +56,18 @@ export function formatLocalPreviewTime(timestamp: number, now = Date.now()): str
   const reference = new Date(now)
 
   if (isSameDay(event, reference)) {
-    return event.toLocaleTimeString('ru-RU', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    })
+    return timeFormatter.format(event)
   }
 
-  const options: Intl.DateTimeFormatOptions = {
-    day: '2-digit',
-    month: '2-digit',
+  if (isYesterday(event, reference)) {
+    return 'Вчера'
   }
 
   if (event.getFullYear() !== reference.getFullYear()) {
-    options.year = 'numeric'
+    return previewDateWithYearFormatter.format(event)
   }
 
-  return event.toLocaleDateString('ru-RU', options)
+  return previewDateFormatter.format(event)
 }
 
 function isSameDay(left: Date, right: Date): boolean {

@@ -26,23 +26,25 @@ export function ChatConversation() {
     <section className={styles.conversation} aria-label="Диалог">
       <ConversationHeader conversation={conversation} />
       <div className={styles.panel}>
-        {hasMessages ? (
-          <ChatContainer className={styles.chatContainer}>
-            <MessageList
-              key={conversation.id}
-              className={messageStyles.list}
-              autoScrollToBottom
-              autoScrollToBottomOnMount
-              scrollBehavior="auto"
-            >
-              {renderConversationMessages(messages)}
-            </MessageList>
-          </ChatContainer>
-        ) : (
-          <div className={styles.empty}>
-            <p className={styles.emptyText}>Сообщений пока нет</p>
-          </div>
-        )}
+        <div className={styles.messages}>
+          {hasMessages ? (
+            <ChatContainer className={styles.chatContainer}>
+              <MessageList
+                key={conversation.id}
+                className={messageStyles.list}
+                autoScrollToBottom
+                autoScrollToBottomOnMount
+                scrollBehavior="auto"
+              >
+                {renderConversationMessages(messages)}
+              </MessageList>
+            </ChatContainer>
+          ) : (
+            <div className={styles.empty}>
+              <p className={styles.emptyText}>Сообщений пока нет</p>
+            </div>
+          )}
+        </div>
         <MessageComposer key={conversation.id} conversationId={conversation.id} />
       </div>
     </section>

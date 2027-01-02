@@ -16,6 +16,20 @@
   background-color: var(--color-chat-background);
 }
 
+.messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--color-chat-background);
+  background-image: url('../../shared/assets/blu_sky_opt2.jpg');
+  background-image: url('../../shared/assets/blu_sky_opt1.webp');
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: cover;
+}
+
 .chatContainer {
   display: flex;
   flex: 1;
