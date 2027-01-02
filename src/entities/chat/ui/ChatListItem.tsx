@@ -20,6 +20,7 @@ export function ChatListItem({ conversation, creationNumber }: ChatListItemProps
     <li>
       <NavLink
         to={`/chat/${conversation.id}`}
+        data-conversation-id={conversation.id}
         className={({ isActive }) =>
           [styles.item, isActive ? styles.active : ''].filter(Boolean).join(' ')
         }

@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Link } from 'react-router'
 import { getConversationTitle } from '../model/conversationDisplay'
 import type { Conversation } from '../model/types'
@@ -7,9 +8,14 @@ import styles from './ConversationHeader.module.css'
 type ConversationHeaderProps = {
   conversation: Conversation
   creationNumber: number
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
-export function ConversationHeader({ conversation, creationNumber }: ConversationHeaderProps) {
+export function ConversationHeader({
+  conversation,
+  creationNumber,
+  headingRef,
+}: ConversationHeaderProps) {
   const title = getConversationTitle(conversation, creationNumber)
 
   return (
@@ -18,7 +24,9 @@ export function ConversationHeader({ conversation, creationNumber }: Conversatio
         ←
       </Link>
       <ChatAvatar conversation={conversation} creationNumber={creationNumber} />
-      <h1 className={styles.title}>{title}</h1>
+      <h1 ref={headingRef} className={styles.title} tabIndex={-1}>
+        {title}
+      </h1>
     </header>
   )
 }

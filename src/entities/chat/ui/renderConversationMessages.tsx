@@ -1,11 +1,17 @@
 import { Message, MessageSeparator } from '@chatscope/chat-ui-kit-react'
 import type { ReactNode } from 'react'
 import { formatLocalDaySeparator, formatLocalTime } from '@/shared/lib/dateTime'
+import { VisuallyHidden } from '@/shared/ui/VisuallyHidden/VisuallyHidden'
 import { getOutgoingStatusText } from '../model/messageStatus'
 import type { ChatMessage } from '../model/types'
 import styles from './ConversationMessages.module.css'
 
-export function renderConversationMessages(messages: ChatMessage[]): ReactNode[] {
+const OUTGOING_SENDER_LABEL = 'Вы'
+
+export function renderConversationMessages(
+  messages: ChatMessage[],
+  incomingSenderName: string,
+): ReactNode[] {
   const elements: ReactNode[] = []
   let lastDay: string | null = null
 
@@ -18,6 +24,7 @@ export function renderConversationMessages(messages: ChatMessage[]): ReactNode[]
 
     const sentTime = formatLocalTime(message.timestamp)
     const statusText = getOutgoingStatusText(message)
+    const senderName = message.direction === 'outgoing' ? OUTGOING_SENDER_LABEL : incomingSenderName
 
     elements.push(
       <Message
@@ -31,6 +38,9 @@ export function renderConversationMessages(messages: ChatMessage[]): ReactNode[]
         }}
         type="text"
       >
+        <Message.Header className={styles.senderHeader}>
+          <VisuallyHidden>{senderName}</VisuallyHidden>
+        </Message.Header>
         {statusText ? (
           <Message.Footer>
             <span className={styles.status}>{statusText}</span>

@@ -11,6 +11,7 @@ import {
   isBlankMessage,
   MAX_MESSAGE_CHARACTERS,
 } from '@/shared/lib/messageText'
+import visuallyHiddenStyles from '@/shared/ui/VisuallyHidden/VisuallyHidden.module.css'
 import { sendConversationMessage } from '../model/sendConversationMessage'
 import styles from './MessageComposer.module.css'
 
@@ -19,6 +20,8 @@ type MessageComposerProps = {
 }
 
 const MAX_TEXTAREA_HEIGHT_PX = 128
+const MIN_TEXTAREA_HEIGHT_PX = 44
+const COMPOSER_HINT = 'Нажмите Enter, чтобы отправить. Shift+Enter добавляет новую строку.'
 
 export function MessageComposer({ conversationId }: MessageComposerProps) {
   const dispatch = useAppDispatch()
@@ -29,9 +32,11 @@ export function MessageComposer({ conversationId }: MessageComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
   const errorId = useId()
+  const hintId = useId()
   const characterCount = countMessageCharacters(draft)
   const isOverLimit = characterCount > MAX_MESSAGE_CHARACTERS
   const canSend = !hasPendingSend && !isBlankMessage(draft) && !isOverLimit
+  const describedBy = isOverLimit ? `${hintId} ${errorId}` : hintId
 
   useEffect(() => {
     const textarea = textareaRef.current
@@ -39,8 +44,20 @@ export function MessageComposer({ conversationId }: MessageComposerProps) {
       return
     }
 
-    textarea.style.height = 'auto'
-    textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`
+    function resizeTextarea() {
+      if (!textarea) {
+        return
+      }
+
+      textarea.style.height = 'auto'
+      textarea.style.height = `${Math.min(textarea.scrollHeight, readMaxTextareaHeight())}px`
+    }
+
+    resizeTextarea()
+    window.addEventListener('resize', resizeTextarea)
+    return () => {
+      window.removeEventListener('resize', resizeTextarea)
+    }
   }, [draft])
 
   function submitDraft() {
@@ -77,13 +94,16 @@ export function MessageComposer({ conversationId }: MessageComposerProps) {
 
   return (
     <form className={styles.composer} onSubmit={handleSubmit}>
+      <p className={visuallyHiddenStyles.root} id={hintId}>
+        {COMPOSER_HINT}
+      </p>
       {isOverLimit ? (
         <p className={styles.error} id={errorId} role="alert">
           Сообщение не должно превышать {MAX_MESSAGE_CHARACTERS} символов.
         </p>
       ) : null}
       <div className={styles.row}>
-        <label className={styles.srOnly} htmlFor={`message-draft-${conversationId}`}>
+        <label className={visuallyHiddenStyles.root} htmlFor={`message-draft-${conversationId}`}>
           Текст сообщения
         </label>
         <textarea
@@ -98,7 +118,7 @@ export function MessageComposer({ conversationId }: MessageComposerProps) {
           autoCorrect="off"
           spellCheck={false}
           aria-invalid={isOverLimit || undefined}
-          aria-describedby={isOverLimit ? errorId : undefined}
+          aria-describedby={describedBy}
           onChange={(event) => {
             dispatch(draftChanged({ conversationId, draft: event.target.value }))
           }}
@@ -116,4 +136,9 @@ export function MessageComposer({ conversationId }: MessageComposerProps) {
       </div>
     </form>
   )
+}
+
+function readMaxTextareaHeight(): number {
+  const viewportLimit = Math.floor(window.innerHeight * 0.28)
+  return Math.max(MIN_TEXTAREA_HEIGHT_PX, Math.min(MAX_TEXTAREA_HEIGHT_PX, viewportLimit))
 }

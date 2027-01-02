@@ -109,9 +109,9 @@ describe('NewChatDialog', () => {
 
     await vi.advanceTimersByTimeAsync(1)
     await flushUi()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Время ожидания ответа истекло. Повторите попытку.',
-    )
+    expect(
+      screen.getByText('Время ожидания ответа истекло. Повторите попытку.'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Создать чат' })).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать чат' }))
@@ -217,7 +217,7 @@ describe('NewChatDialog', () => {
 
     lookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Новый чат' })).toBeInTheDocument()
     expect(screen.getByLabelText('Номер телефона')).toHaveValue(`+${PHONE_A}`)
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
@@ -263,7 +263,7 @@ describe('NewChatDialog', () => {
     createIncomingConflictConversation(store)
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(screen.getByLabelText('Номер телефона')).toHaveValue(`+${PHONE_A}`)
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
 
@@ -278,7 +278,7 @@ describe('NewChatDialog', () => {
 
     secondLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Новый чат' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
     expect(store.getState().chat.conversations).toHaveLength(1)
@@ -319,7 +319,7 @@ describe('NewChatDialog', () => {
 
     createIncomingConflictConversation(store)
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
     expect(screen.queryByRole('heading', { name: 'Новый чат' })).not.toBeInTheDocument()
@@ -333,7 +333,7 @@ describe('NewChatDialog', () => {
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
 
     secondLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
     expect(store.getState().chat.conversations[0]?.id).toBe('local-other')
     expect(countCheckAccountCalls(calls)).toBe(2)
@@ -383,7 +383,7 @@ describe('NewChatDialog', () => {
     )
     store.dispatch(draftChanged({ conversationId: 'local-other', draft: 'черновик B' }))
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать чат' }))
     await waitFor(() => {
@@ -458,10 +458,10 @@ describe('NewChatDialog', () => {
 
     createIncomingConflictConversation(store)
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать чат' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(await screen.findByText(message)).toBeInTheDocument()
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([PHONE_A])
     expect(screen.queryByRole('heading', { name: 'Другой контакт' })).not.toBeInTheDocument()
 
@@ -509,7 +509,7 @@ describe('NewChatDialog', () => {
     createIncomingConflictConversation(store)
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
     await flushUi()
-    expect(screen.getByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(screen.getByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(countCheckAccountCalls(calls)).toBe(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать чат' }))
@@ -519,9 +519,9 @@ describe('NewChatDialog', () => {
 
     await vi.advanceTimersByTimeAsync(15_000)
     await flushUi()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Время ожидания ответа истекло. Повторите попытку.',
-    )
+    expect(
+      screen.getByText('Время ожидания ответа истекло. Повторите попытку.'),
+    ).toBeInTheDocument()
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([PHONE_A])
 
     fireEvent.click(screen.getByRole('button', { name: 'Создать чат' }))
@@ -558,7 +558,7 @@ describe('NewChatDialog', () => {
 
     createIncomingConflictConversation(store)
     firstLookup.resolve(jsonResponse({ exist: true, chatId: CHAT_A, username: 'Анна Тестовая' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(IDENTITY_CONFLICT_MESSAGE)
+    expect(await screen.findByText(IDENTITY_CONFLICT_MESSAGE)).toBeInTheDocument()
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([PHONE_A])
 
     fireEvent.click(screen.getByRole('button', { name: 'Отключиться' }))

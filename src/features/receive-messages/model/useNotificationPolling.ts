@@ -9,6 +9,7 @@ import {
   POLLING_MALFORMED_MESSAGE,
   POLLING_MALFORMED_REPEATED_MESSAGE,
   POLLING_RECOVERING_MESSAGE,
+  POLLING_RETRYING_MESSAGE,
   type PollingUiStatus,
 } from './pollingError'
 
@@ -143,7 +144,7 @@ export function useNotificationPolling() {
     actionLockRef.current = true
     pendingConfirmedSkipRef.current = null
     invalidateConfirmationAuthorization()
-    setStatus({ kind: 'ok' })
+    setStatus({ kind: 'retrying', message: POLLING_RETRYING_MESSAGE })
     setRetryNonce((value) => value + 1)
   }
 

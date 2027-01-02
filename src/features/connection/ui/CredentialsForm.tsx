@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { Credentials } from '@/shared/api/types'
 import { Button } from '@/shared/ui/Button/Button'
 import { EyeIcon } from '@/shared/ui/icons/EyeIcon'
@@ -30,6 +30,10 @@ export function CredentialsForm({
   const [isTokenVisible, setIsTokenVisible] = useState(false)
   const idInstanceRef = useRef<HTMLInputElement>(null)
   const apiTokenInstanceRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    idInstanceRef.current?.focus()
+  }, [])
 
   function updateFieldError(field: CredentialField, value: string) {
     const message = validateCredentialField(field, value)

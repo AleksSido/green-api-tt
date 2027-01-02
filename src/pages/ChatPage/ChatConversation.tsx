@@ -6,17 +6,20 @@ import {
   selectConversationMessages,
   selectConversations,
 } from '@/entities/chat/model/chatSelectors'
+import { getConversationTitle } from '@/entities/chat/model/conversationDisplay'
 import { ConversationHeader } from '@/entities/chat/ui/ConversationHeader'
 import messageStyles from '@/entities/chat/ui/ConversationMessages.module.css'
 import { renderConversationMessages } from '@/entities/chat/ui/renderConversationMessages'
 import { MessageComposer } from '@/features/send-message/ui/MessageComposer'
 import styles from './ChatConversation.module.css'
+import { useConversationHeadingFocus } from './useChatNavigationFocus'
 
 export function ChatConversation() {
   const { chatId } = useParams()
   const conversations = useAppSelector(selectConversations)
   const conversation = useAppSelector((state) => selectConversationById(state, chatId))
   const messages = useAppSelector((state) => selectConversationMessages(state, chatId))
+  const headingRef = useConversationHeadingFocus(conversation?.id)
 
   if (!conversation) {
     return <Navigate to="/chat" replace />
@@ -24,13 +27,18 @@ export function ChatConversation() {
 
   const creationIndex = conversations.findIndex((item) => item.id === conversation.id)
   const creationNumber = creationIndex + 1
+  const incomingSenderName = getConversationTitle(conversation, creationNumber)
   const hasMessages = messages.length > 0
 
   return (
     <section className={styles.conversation} aria-label="Диалог">
-      <ConversationHeader conversation={conversation} creationNumber={creationNumber} />
+      <ConversationHeader
+        conversation={conversation}
+        creationNumber={creationNumber}
+        headingRef={headingRef}
+      />
       <div className={styles.panel}>
-        <div className={styles.messages}>
+        <div className={styles.messages} role="region" aria-label="История сообщений">
           {hasMessages ? (
             <ChatContainer className={styles.chatContainer}>
               <MessageList
@@ -40,7 +48,7 @@ export function ChatConversation() {
                 autoScrollToBottomOnMount
                 scrollBehavior="auto"
               >
-                {renderConversationMessages(messages)}
+                {renderConversationMessages(messages, incomingSenderName)}
               </MessageList>
             </ChatContainer>
           ) : (

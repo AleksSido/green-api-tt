@@ -39,6 +39,11 @@
   white-space: nowrap;
 }
 
+.title:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 @media (max-width: 768px) {
   .back {
     display: inline-flex;

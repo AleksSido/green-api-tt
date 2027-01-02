@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Outlet, useMatch } from 'react-router'
 import { disconnect } from '@/app/store/connectionThunks'
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks'
@@ -9,14 +9,20 @@ import { useNotificationPolling } from '@/features/receive-messages/model/useNot
 import { PollingStatusBanner } from '@/features/receive-messages/ui/PollingStatusBanner'
 import { SkipNotificationDialog } from '@/features/receive-messages/ui/SkipNotificationDialog'
 import { Button } from '@/shared/ui/Button/Button'
+import { ChatAnnouncer } from './ChatAnnouncer'
 import type { ChatOutletContext } from './chatOutletContext'
 import styles from './ChatPage.module.css'
+import { useChatListFocus } from './useChatNavigationFocus'
+import { usePollingRecoveryFocus } from './usePollingRecoveryFocus'
 
 export function ChatPage() {
   const dispatch = useAppDispatch()
   const conversations = useAppSelector(selectConversations)
   const selectedChatMatch = useMatch({ path: '/chat/:chatId', end: true })
   const [isNewChatOpen, setIsNewChatOpen] = useState(false)
+  const chatsHeadingRef = useRef<HTMLHeadingElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const skipButtonRef = useRef<HTMLButtonElement>(null)
   const {
     status: pollingStatus,
     confirmation,
@@ -26,12 +32,28 @@ export function ChatPage() {
     confirmSkipNotification,
   } = useNotificationPolling()
   const hasSelection = Boolean(selectedChatMatch)
+  const selectedChatId = selectedChatMatch?.params.chatId
   const outletContext: ChatOutletContext = {
     openNewChat: () => {
       cancelSkipConfirmation()
       setIsNewChatOpen(true)
     },
   }
+
+  useChatListFocus({
+    hasSelection,
+    selectedChatId,
+    chatsHeadingRef,
+  })
+  const { markRetryStarted, markSkipConfirmed } = usePollingRecoveryFocus({
+    status: pollingStatus,
+    hasSelection,
+    isNewChatOpen,
+    confirmationOpen: Boolean(confirmation) && !isNewChatOpen,
+    retryButtonRef,
+    skipButtonRef,
+    chatsHeadingRef,
+  })
 
   function openNewChatDialog() {
     cancelSkipConfirmation()
@@ -40,9 +62,15 @@ export function ChatPage() {
 
   return (
     <div className={styles.shell}>
+      <ChatAnnouncer selectedChatId={selectedChatId} />
       <PollingStatusBanner
         status={pollingStatus}
-        onRetry={retryPolling}
+        retryButtonRef={retryButtonRef}
+        skipButtonRef={skipButtonRef}
+        onRetry={() => {
+          markRetryStarted()
+          retryPolling()
+        }}
         onSkip={() => {
           if (!isNewChatOpen) {
             openSkipConfirmation()
@@ -52,7 +80,9 @@ export function ChatPage() {
       <div className={styles.page} data-has-selection={hasSelection ? 'true' : 'false'}>
         <aside className={styles.sidebar} aria-label="Чаты">
           <header className={styles.sidebarHeader}>
-            <h1 className={styles.sidebarTitle}>Чаты</h1>
+            <h1 ref={chatsHeadingRef} className={styles.sidebarTitle} tabIndex={-1}>
+              Чаты
+            </h1>
             <Button className={styles.newChat} type="button" onClick={openNewChatDialog}>
               Новый чат
             </Button>
@@ -97,7 +127,10 @@ export function ChatPage() {
           open={Boolean(confirmation) && !isNewChatOpen}
           confirmation={confirmation}
           onCancel={cancelSkipConfirmation}
-          onConfirm={confirmSkipNotification}
+          onConfirm={(captured) => {
+            markSkipConfirmed()
+            confirmSkipNotification(captured)
+          }}
         />
       </div>
     </div>

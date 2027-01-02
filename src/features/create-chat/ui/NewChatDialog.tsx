@@ -115,12 +115,16 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
     }
   }
 
-  function closeDialog() {
+  function closeDialog(restoreInvokerFocus = true) {
     invalidateAttempt()
     abortPendingRequest()
     resetForm()
     onClose()
-    restoreFocus()
+    if (restoreInvokerFocus) {
+      restoreFocus()
+    } else {
+      restoreFocusRef.current = null
+    }
   }
 
   function handleNativeClose() {
@@ -130,7 +134,7 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
   }
 
   function openResolvedConversation(conversationId: string) {
-    closeDialog()
+    closeDialog(false)
 
     if (window.location.pathname !== `/chat/${conversationId}`) {
       void navigate(`/chat/${conversationId}`)
@@ -248,13 +252,28 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
       className={styles.dialog}
       aria-labelledby={titleId}
       onClose={handleNativeClose}
+      onCancel={(event) => {
+        event.preventDefault()
+        closeDialog()
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          closeDialog()
+        }
+      }}
     >
       <form className={styles.form} noValidate onSubmit={handleSubmit}>
         <div className={styles.header}>
           <h2 className={styles.title} id={titleId}>
             Новый чат
           </h2>
-          <button className={styles.close} type="button" aria-label="Закрыть" onClick={closeDialog}>
+          <button
+            className={styles.close}
+            type="button"
+            aria-label="Закрыть"
+            onClick={() => closeDialog()}
+          >
             ×
           </button>
         </div>
@@ -292,7 +311,7 @@ export function NewChatDialog({ open, onClose }: NewChatDialogProps) {
           </p>
         ) : null}
         <div className={styles.actions}>
-          <Button className={styles.cancel} type="button" onClick={closeDialog}>
+          <Button className={styles.cancel} type="button" onClick={() => closeDialog()}>
             Отмена
           </Button>
           <Button type="submit" loading={isPending} loadingText="Проверка..." disabled={isPending}>

@@ -108,10 +108,10 @@ describe('notification recovery UI', () => {
     renderAuthenticatedApp(store, first.id)
 
     expect(
-      await screen.findByText(
+      await screen.findAllByText(
         'Не удалось обработать уведомление. Получение сообщений приостановлено.',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Пропустить уведомление' })).not.toBeInTheDocument()
     expect(screen.queryByText('RAW_NOTIFICATION_BODY_MARKER')).not.toBeInTheDocument()
@@ -120,10 +120,10 @@ describe('notification recovery UI', () => {
 
     await user.click(screen.getByRole('button', { name: 'Повторить' }))
     expect(
-      await screen.findByText(
+      await screen.findAllByText(
         'Это уведомление снова не удалось обработать. Оно блокирует получение следующих сообщений.',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Пропустить уведомление' })).toBeInTheDocument()
     expect(deleteCalls).toBe(0)
 
@@ -158,10 +158,10 @@ describe('notification recovery UI', () => {
     currentReceipt = 302
     await user.click(screen.getByRole('button', { name: 'Повторить' }))
     expect(
-      await screen.findByText(
+      await screen.findAllByText(
         'Не удалось обработать уведомление. Получение сообщений приостановлено.',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Пропустить уведомление' })).not.toBeInTheDocument()
     expect(receiveCalls).toBeGreaterThanOrEqual(3)
   })
@@ -372,8 +372,8 @@ describe('notification recovery UI', () => {
     await screen.findByRole('button', { name: 'Повторить' })
     await user.click(screen.getByRole('button', { name: 'Повторить' }))
     expect(
-      await screen.findByText('Не удалось получить входящие сообщения. Повторная попытка...'),
-    ).toBeInTheDocument()
+      await screen.findAllByText('Не удалось получить входящие сообщения. Повторная попытка...'),
+    ).not.toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Пропустить уведомление' })).not.toBeInTheDocument()
 
     await waitFor(
@@ -383,10 +383,10 @@ describe('notification recovery UI', () => {
       { timeout: 3000 },
     )
     expect(
-      await screen.findByText(
+      await screen.findAllByText(
         'Не удалось обработать уведомление. Получение сообщений приостановлено.',
       ),
-    ).toBeInTheDocument()
+    ).not.toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Пропустить уведомление' })).not.toBeInTheDocument()
     expect(deleteCalls).toBe(0)
   })
