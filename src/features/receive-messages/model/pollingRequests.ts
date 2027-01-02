@@ -123,15 +123,12 @@ async function executeMutationRequest(options: {
 
     return { kind: 'ok', value: result }
   } catch (error) {
-    if (
-      options.signal.aborted ||
-      options.isCurrentRun?.() === false ||
-      classifyPollingFailure(error) === 'aborted'
-    ) {
+    const failureKind = classifyPollingFailure(error)
+    if (options.signal.aborted || options.isCurrentRun?.() === false || failureKind === 'aborted') {
       return { kind: 'aborted' }
     }
 
-    return { kind: 'failed', failureKind: classifyPollingFailure(error) }
+    return { kind: 'failed', failureKind }
   } finally {
     unbindAbort()
     options.request.reset()

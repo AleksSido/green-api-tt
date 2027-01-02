@@ -27,13 +27,6 @@ export function selectConversationByChatId(
   return state.chat.conversations.find((conversation) => conversation.chatId === chatId)
 }
 
-export function selectConversationByPhoneNumber(
-  state: ChatRootState,
-  phoneNumber: string,
-): Conversation | undefined {
-  return selectConversationsByPhoneNumber(state, phoneNumber)[0]
-}
-
 export function selectConversationsByPhoneNumber(
   state: ChatRootState,
   phoneNumber: string,

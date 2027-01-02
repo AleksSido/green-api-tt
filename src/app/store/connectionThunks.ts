@@ -10,7 +10,7 @@ import {
   connectionSucceeded,
   sessionReset,
 } from '@/features/connection/model/sessionSlice'
-import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
+import { normalizeApiError } from '@/shared/api/apiError'
 import type { ClientManager } from '@/shared/api/clientManager'
 import { greenApi } from '@/shared/api/greenApi'
 import type { Credentials } from '@/shared/api/types'
@@ -50,18 +50,19 @@ export function connect(credentials: Credentials): AppThunk<Promise<void>> {
         return
       }
 
-      if (isAbortedQueryResult(result)) {
-        releaseCancelledAttempt(dispatch, getState, extra.clientManager, attemptId)
-        return
-      }
-
       if (result.error) {
+        const apiError = normalizeApiError(result.error)
+        if (apiError.kind === 'aborted') {
+          releaseCancelledAttempt(dispatch, getState, extra.clientManager, attemptId)
+          return
+        }
+
         releaseFailedAttempt(
           dispatch,
           getState,
           extra.clientManager,
           attemptId,
-          mapApiErrorToConnectionError(normalizeApiError(result.error)),
+          mapApiErrorToConnectionError(apiError),
         )
         return
       }
@@ -88,7 +89,7 @@ export function connect(credentials: Credentials): AppThunk<Promise<void>> {
         return
       }
 
-      if (isAbortLike(error)) {
+      if (normalizeApiError(error).kind === 'aborted') {
         releaseCancelledAttempt(dispatch, getState, extra.clientManager, attemptId)
         return
       }
@@ -161,25 +162,4 @@ function isCurrentAttempt(getState: () => RootState, attemptId: string): boolean
 
 function createAttemptId(): string {
   return nanoid()
-}
-
-function isAbortedQueryResult(result: { error?: unknown }): boolean {
-  if (result.error === undefined) {
-    return false
-  }
-
-  const normalized = normalizeApiError(result.error)
-  if (normalized.kind === 'timeout') {
-    return false
-  }
-
-  return normalized.kind === 'aborted' || isAbortError(result.error)
-}
-
-function isAbortLike(error: unknown): boolean {
-  if (normalizeApiError(error).kind === 'timeout') {
-    return false
-  }
-
-  return isAbortError(error)
 }

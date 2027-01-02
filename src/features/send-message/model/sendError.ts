@@ -1,5 +1,5 @@
 import type { OutgoingMessageError, OutgoingMessageStatus } from '@/entities/chat/model/types'
-import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
+import { normalizeApiError } from '@/shared/api/apiError'
 import type { ApiError } from '@/shared/api/types'
 
 export type SettledSendFailure = {
@@ -12,9 +12,9 @@ export function resolveSettledSendFailure(error: unknown): SettledSendFailure {
     return { status: 'uncertain', error: 'unknown' }
   }
 
-  const apiError = readSendApiError(error)
+  const apiError = normalizeApiError(error)
 
-  if (isAbortedSendError(error, apiError) || apiError.kind === 'unknown') {
+  if (apiError.kind === 'aborted' || apiError.kind === 'unknown') {
     // Abort or an unrecognized shape cannot confirm whether the provider accepted the message.
     return { status: 'uncertain', error: 'unknown' }
   }
@@ -26,7 +26,7 @@ export function resolveSettledSendFailure(error: unknown): SettledSendFailure {
     }
   }
 
-  const sendError = mapApiErrorToSendError(error)
+  const sendError = mapNormalizedSendError(apiError)
   if (!sendError) {
     return { status: 'uncertain', error: 'unknown' }
   }
@@ -42,13 +42,19 @@ export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | n
     return null
   }
 
-  const apiError = readSendApiError(error)
+  return mapNormalizedSendError(normalizeApiError(error))
+}
 
-  if (apiError.kind === 'aborted' || (isAbortError(error) && apiError.kind !== 'timeout')) {
+export function isUncertainSendError(error: OutgoingMessageError): boolean {
+  return error === 'network' || error === 'timeout' || error === 'invalidResponse'
+}
+
+function mapNormalizedSendError(error: ApiError): OutgoingMessageError | null {
+  if (error.kind === 'aborted') {
     return null
   }
 
-  switch (apiError.kind) {
+  switch (error.kind) {
     case 'invalidInput':
       return 'invalidInput'
     case 'network':
@@ -60,16 +66,12 @@ export function mapApiErrorToSendError(error: unknown): OutgoingMessageError | n
     case 'clientUnavailable':
       return 'clientUnavailable'
     case 'http':
-      return mapHttpStatusToSendError(apiError.status)
+      return mapHttpStatusToSendError(error.status)
     case 'unknown':
       return 'unknown'
     default:
       return 'unknown'
   }
-}
-
-export function isUncertainSendError(error: OutgoingMessageError): boolean {
-  return error === 'network' || error === 'timeout' || error === 'invalidResponse'
 }
 
 function mapHttpStatusToSendError(status: number): OutgoingMessageError {
@@ -99,16 +101,4 @@ function isUncertainHttpStatus(status: number): boolean {
   }
 
   return true
-}
-
-function isAbortedSendError(error: unknown, apiError: ApiError): boolean {
-  if (apiError.kind === 'timeout') {
-    return false
-  }
-
-  return isAbortError(error) || apiError.kind === 'aborted'
-}
-
-function readSendApiError(error: unknown): ApiError {
-  return normalizeApiError(error)
 }

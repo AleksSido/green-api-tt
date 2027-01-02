@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   selectConflictedPhoneNumbers,
   selectConversationByChatId,
-  selectConversationByPhoneNumber,
+  selectConversationsByPhoneNumber,
 } from '@/entities/chat/model/chatSelectors'
 import {
   conversationAdded,
@@ -66,7 +66,9 @@ describe('selectOrCreateConversation', () => {
     expect(conversation?.messages.map((message) => message.id)).toEqual(['msg-in', 'out-pending'])
     expect(conversation?.messages[1]?.status).toBe('pending')
     expect(store.dispatch(selectExistingConversationByPhone(PHONE_A))).toBe('local-incoming')
-    expect(selectConversationByPhoneNumber(store.getState(), PHONE_A)?.id).toBe('local-incoming')
+    const matches = selectConversationsByPhoneNumber(store.getState(), PHONE_A)
+    expect(matches).toHaveLength(1)
+    expect(matches[0]?.id).toBe('local-incoming')
   })
 
   it('fills a missing username and preserves existing valid identity on repeated lookup', () => {
@@ -172,7 +174,9 @@ describe('selectOrCreateConversation', () => {
     expect(conversationB?.username).toBe('Контакт B')
     expect(conversationB?.draft).toBe('черновик B')
     expect(conversationB?.messages.map((message) => message.id)).toEqual(['msg-b'])
-    expect(selectConversationByPhoneNumber(store.getState(), PHONE_A)?.chatId).toBe(CHAT_B)
+    const matches = selectConversationsByPhoneNumber(store.getState(), PHONE_A)
+    expect(matches).toHaveLength(1)
+    expect(matches[0]?.chatId).toBe(CHAT_B)
     expect(store.dispatch(selectExistingConversationByPhone(PHONE_A))).toBeNull()
     expect(selectConflictedPhoneNumbers(store.getState())).toEqual([PHONE_A])
   })

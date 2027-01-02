@@ -1,4 +1,4 @@
-import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
+import { normalizeApiError } from '@/shared/api/apiError'
 
 export type LookupErrorCode =
   | 'invalidInput'
@@ -36,7 +36,7 @@ export function mapApiErrorToLookupError(error: unknown): LookupErrorCode | null
 
   const apiError = normalizeApiError(error)
 
-  if (apiError.kind === 'aborted' || (isAbortError(error) && apiError.kind !== 'timeout')) {
+  if (apiError.kind === 'aborted') {
     return null
   }
 

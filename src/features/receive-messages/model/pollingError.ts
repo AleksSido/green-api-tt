@@ -1,4 +1,4 @@
-import { isAbortError, normalizeApiError } from '@/shared/api/apiError'
+import { normalizeApiError } from '@/shared/api/apiError'
 
 export type PollingFailureKind = 'aborted' | 'auth' | 'configuration' | 'transient' | 'unavailable'
 
@@ -33,7 +33,7 @@ export function classifyPollingFailure(error: unknown): PollingFailureKind {
     return 'transient'
   }
 
-  if (apiError.kind === 'aborted' || isAbortError(error)) {
+  if (apiError.kind === 'aborted') {
     return 'aborted'
   }
 
