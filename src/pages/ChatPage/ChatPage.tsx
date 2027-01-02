@@ -68,8 +68,12 @@ export function ChatPage() {
             ) : (
               <nav aria-label="Список чатов">
                 <ul className={styles.list}>
-                  {conversations.map((conversation) => (
-                    <ChatListItem key={conversation.id} conversation={conversation} />
+                  {conversations.map((conversation, index) => (
+                    <ChatListItem
+                      key={conversation.id}
+                      conversation={conversation}
+                      creationNumber={index + 1}
+                    />
                   ))}
                 </ul>
               </nav>

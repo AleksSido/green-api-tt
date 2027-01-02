@@ -6,17 +6,18 @@ import styles from './ConversationHeader.module.css'
 
 type ConversationHeaderProps = {
   conversation: Conversation
+  creationNumber: number
 }
 
-export function ConversationHeader({ conversation }: ConversationHeaderProps) {
-  const title = getConversationTitle(conversation)
+export function ConversationHeader({ conversation, creationNumber }: ConversationHeaderProps) {
+  const title = getConversationTitle(conversation, creationNumber)
 
   return (
     <header className={styles.header}>
       <Link className={styles.back} to="/chat" aria-label="Назад">
         ←
       </Link>
-      <ChatAvatar conversation={conversation} />
+      <ChatAvatar conversation={conversation} creationNumber={creationNumber} />
       <h1 className={styles.title}>{title}</h1>
     </header>
   )

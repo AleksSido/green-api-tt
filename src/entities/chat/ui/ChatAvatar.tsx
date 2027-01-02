@@ -7,16 +7,17 @@ import styles from './ChatAvatar.module.css'
 
 type ChatAvatarProps = {
   conversation: Conversation
+  creationNumber: number
 }
 
-export function ChatAvatar({ conversation }: ChatAvatarProps) {
+export function ChatAvatar({ conversation, creationNumber }: ChatAvatarProps) {
   return (
     <span
       className={styles.avatar}
       style={{ backgroundColor: getConversationAvatarColor(conversation.id) }}
       aria-hidden="true"
     >
-      {getConversationAvatarLabel(conversation)}
+      {getConversationAvatarLabel(conversation, creationNumber)}
     </span>
   )
 }

@@ -6,35 +6,33 @@ export function formatInternationalPhone(phoneNumber: string): string {
   return `+${phoneNumber}`
 }
 
-export function getConversationTitle(conversation: Conversation): string {
-  if (conversation.username) {
-    return conversation.username
+export function getConversationTitle(conversation: Conversation, creationNumber: number): string {
+  const username = readUsableUsername(conversation.username)
+  if (username) {
+    return username
   }
 
   if (conversation.phoneNumber) {
     return formatInternationalPhone(conversation.phoneNumber)
   }
 
-  return 'Контакт'
+  return `Контакт №${creationNumber}`
 }
 
-export function getConversationAvatarLabel(conversation: Conversation): string {
-  if (conversation.username) {
-    const normalized = conversation.username.replace(/^@/, '').trim()
-    if (normalized.length >= 2) {
-      return normalized.slice(0, 2).toUpperCase()
-    }
-
-    if (normalized.length === 1) {
-      return normalized.toUpperCase()
-    }
+export function getConversationAvatarLabel(
+  conversation: Conversation,
+  creationNumber: number,
+): string {
+  const initials = getUsernameInitials(conversation.username)
+  if (initials) {
+    return initials
   }
 
   if (conversation.phoneNumber) {
     return conversation.phoneNumber.slice(-2)
   }
 
-  return 'К'
+  return `К${creationNumber}`
 }
 
 export function getConversationAvatarColor(conversationId: string): string {
@@ -45,4 +43,47 @@ export function getConversationAvatarColor(conversationId: string): string {
   }
 
   return AVATAR_COLORS[hash] ?? AVATAR_COLORS[0]
+}
+
+function readUsableUsername(username: string | undefined): string | undefined {
+  if (!username) {
+    return undefined
+  }
+
+  const trimmed = username.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+function getUsernameInitials(username: string | undefined): string | undefined {
+  const usable = readUsableUsername(username)
+  if (!usable) {
+    return undefined
+  }
+
+  // Strip a leading @ only for initials so titles can keep the original handle.
+  const normalized = usable.replace(/\s+/g, ' ').replace(/^@/, '').replace(/\s+/g, ' ').trim()
+  if (!normalized) {
+    return undefined
+  }
+
+  const words = normalized.split(' ')
+  if (words.length > 1) {
+    const first = firstCodePoint(words[0] ?? '')
+    const last = firstCodePoint(words[words.length - 1] ?? '')
+    if (!first || !last) {
+      return undefined
+    }
+
+    return `${first}${last}`.toUpperCase()
+  }
+
+  return takeCodePoints(normalized, 2).toUpperCase()
+}
+
+function firstCodePoint(value: string): string | undefined {
+  return Array.from(value)[0]
+}
+
+function takeCodePoints(value: string, count: number): string {
+  return Array.from(value).slice(0, count).join('')
 }

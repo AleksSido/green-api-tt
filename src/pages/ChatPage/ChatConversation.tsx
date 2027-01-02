@@ -4,6 +4,7 @@ import { useAppSelector } from '@/app/store/hooks'
 import {
   selectConversationById,
   selectConversationMessages,
+  selectConversations,
 } from '@/entities/chat/model/chatSelectors'
 import { ConversationHeader } from '@/entities/chat/ui/ConversationHeader'
 import messageStyles from '@/entities/chat/ui/ConversationMessages.module.css'
@@ -13,6 +14,7 @@ import styles from './ChatConversation.module.css'
 
 export function ChatConversation() {
   const { chatId } = useParams()
+  const conversations = useAppSelector(selectConversations)
   const conversation = useAppSelector((state) => selectConversationById(state, chatId))
   const messages = useAppSelector((state) => selectConversationMessages(state, chatId))
 
@@ -20,11 +22,13 @@ export function ChatConversation() {
     return <Navigate to="/chat" replace />
   }
 
+  const creationIndex = conversations.findIndex((item) => item.id === conversation.id)
+  const creationNumber = creationIndex + 1
   const hasMessages = messages.length > 0
 
   return (
     <section className={styles.conversation} aria-label="Диалог">
-      <ConversationHeader conversation={conversation} />
+      <ConversationHeader conversation={conversation} creationNumber={creationNumber} />
       <div className={styles.panel}>
         <div className={styles.messages}>
           {hasMessages ? (

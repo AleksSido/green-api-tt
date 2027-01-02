@@ -54,7 +54,7 @@
 }
 
 .errorSlot {
-  min-height: 2.625rem;
+  min-height: var(--text-field-error-min-height, 2.625rem);
 }
 
 .error {

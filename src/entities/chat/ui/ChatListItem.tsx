@@ -9,10 +9,11 @@ import styles from './ChatListItem.module.css'
 
 type ChatListItemProps = {
   conversation: Conversation
+  creationNumber: number
 }
 
-export function ChatListItem({ conversation }: ChatListItemProps) {
-  const title = getConversationTitle(conversation)
+export function ChatListItem({ conversation, creationNumber }: ChatListItemProps) {
+  const title = getConversationTitle(conversation, creationNumber)
   const preview = useAppSelector((state) => selectConversationPreviewById(state, conversation.id))
 
   return (
@@ -23,7 +24,7 @@ export function ChatListItem({ conversation }: ChatListItemProps) {
           [styles.item, isActive ? styles.active : ''].filter(Boolean).join(' ')
         }
       >
-        <ChatAvatar conversation={conversation} />
+        <ChatAvatar conversation={conversation} creationNumber={creationNumber} />
         <span className={styles.body}>
           <span className={styles.row}>
             <span className={styles.title}>{title}</span>
